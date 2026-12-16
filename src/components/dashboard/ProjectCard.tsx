@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import Image from "next/image";
 import Link from "next/link";
+import { FallbackArtworkImage } from "@/components/anime/FallbackArtworkImage";
 import {
   BarChart3,
   CopyPlus,
@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/Input";
 import {
   getWorldPackLabel,
   renderWorldBackdropSvg,
+  resolveProjectCoverUrl,
   svgToDataUri,
 } from "@/lib/anime-art";
 import type { PlanConfig, Visibility, WorkspaceRole } from "@/lib/types";
@@ -84,10 +85,14 @@ export function ProjectCard({
     VISIBILITY_BADGE_META[project.visibility] ?? VISIBILITY_BADGE_META.public;
   const worldLabel = getWorldPackLabel(project.coverWorldPack);
 
-  const coverUri = svgToDataUri(
+  const fallbackCoverUri = svgToDataUri(
     renderWorldBackdropSvg(project.coverWorldPack, "dusk", project.coverAccent, {
       idPrefix: `dc${cardIndex}`,
     }),
+  );
+  const primaryCoverUrl = resolveProjectCoverUrl(
+    project.slug,
+    project.coverWorldPack,
   );
 
   function openQuickEdit() {
@@ -172,12 +177,12 @@ export function ProjectCard({
   return (
     <article className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-line-hairline bg-paper-elevated">
       <div className="aspect-[16/9] w-full overflow-hidden border-b border-line-hairline bg-stage-ground">
-        <Image
-          src={coverUri}
+        <FallbackArtworkImage
+          primarySrc={primaryCoverUrl}
+          fallbackSrc={fallbackCoverUri}
           alt={`${project.title} cel backdrop in ${worldLabel}`}
           width={960}
           height={540}
-          unoptimized
           className="h-full w-full object-cover"
         />
       </div>

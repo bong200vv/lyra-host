@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   escapeXml,
+  getWorldBackdropMediaUrls,
+  KEY_VISUAL_COVER_SLUGS,
   makeDeterministicId,
   renderCharacterPortraitSvg,
   renderWorldBackdropSvg,
+  resolveProjectCoverUrl,
   sanitizeColor,
   svgToDataUri,
+  WORLD_PACK_HERO_TIME,
 } from "@/lib/anime-art";
 import {
   EMOTIONS,
@@ -250,6 +254,39 @@ describe("F07 Lyra Anime Cel Art Engine", () => {
         "calm",
       );
       expect(portrait).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u2028\u2029]/);
+    }
+  });
+
+  it("resolves Wave 1 WebP backdrop, video loop, and key-visual cover URLs with optional CDN prefix", () => {
+    const prev = process.env.NEXT_PUBLIC_MEDIA_CDN_URL;
+    try {
+      delete process.env.NEXT_PUBLIC_MEDIA_CDN_URL;
+      const localUrls = getWorldBackdropMediaUrls("kyoto_shrine", "dusk");
+      expect(localUrls.webpUrl).toBe("/media/backdrops/kyoto_shrine/dusk.webp");
+      expect(localUrls.thumbUrl).toBe("/media/backdrops/kyoto_shrine/dusk_thumb.webp");
+      expect(localUrls.videoUrl).toBe("/media/backdrops/kyoto_shrine/dusk.mp4");
+
+      expect(KEY_VISUAL_COVER_SLUGS.size).toBe(6);
+      expect(resolveProjectCoverUrl("vermilion-torii-oath", "kyoto_shrine", "dusk")).toBe(
+        "/media/covers/vermilion-torii-oath.webp",
+      );
+      expect(resolveProjectCoverUrl("custom-user-story", "shibuya_rain")).toBe(
+        `/media/backdrops/shibuya_rain/${WORLD_PACK_HERO_TIME.shibuya_rain}.webp`,
+      );
+
+      process.env.NEXT_PUBLIC_MEDIA_CDN_URL = "https://cdn.lyra.host/";
+      expect(getWorldBackdropMediaUrls("sakura_rail", "dusk").videoUrl).toBe(
+        "https://cdn.lyra.host/media/backdrops/sakura_rail/dusk.mp4",
+      );
+      expect(resolveProjectCoverUrl("last-train-to-sakuragaoka", "sakura_rail", "dusk")).toBe(
+        "https://cdn.lyra.host/media/covers/last-train-to-sakuragaoka.webp",
+      );
+    } finally {
+      if (prev === undefined) {
+        delete process.env.NEXT_PUBLIC_MEDIA_CDN_URL;
+      } else {
+        process.env.NEXT_PUBLIC_MEDIA_CDN_URL = prev;
+      }
     }
   });
 });

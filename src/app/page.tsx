@@ -1,6 +1,6 @@
-import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { FallbackArtworkImage } from "@/components/anime/FallbackArtworkImage";
 import { HeroInteractiveStage } from "@/components/marketing/HeroInteractiveStage";
 import { MarketingFooter } from "@/components/marketing/MarketingFooter";
 import { MarketingHeader } from "@/components/marketing/MarketingHeader";
@@ -11,7 +11,9 @@ import {
 } from "@/components/marketing/showcase-queries";
 import { buttonClasses } from "@/components/ui/Button";
 import {
+  getWorldBackdropMediaUrls,
   WORLD_PACK_CATALOG,
+  WORLD_PACK_HERO_TIME,
   renderWorldBackdropSvg,
   svgToDataUri,
 } from "@/lib/anime-art";
@@ -208,23 +210,25 @@ export default async function HomePage() {
 
           <div className="mt-10 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
             {WORLD_PACK_CATALOG.map((pack, idx) => {
-              const thumbUri = svgToDataUri(
-                renderWorldBackdropSvg(pack.id, "dusk", pack.defaultAccent, {
+              const heroTime = WORLD_PACK_HERO_TIME[pack.id] ?? "dusk";
+              const fallbackThumbUri = svgToDataUri(
+                renderWorldBackdropSvg(pack.id, heroTime, pack.defaultAccent, {
                   idPrefix: `wp${idx}`,
                 }),
               );
+              const { thumbUrl } = getWorldBackdropMediaUrls(pack.id, heroTime);
               return (
                 <figure
                   key={pack.id}
                   className="overflow-hidden rounded-md border border-line-hairline bg-paper-elevated"
                 >
                   <div className="aspect-[16/9] w-full bg-stage-ground">
-                    <Image
-                      src={thumbUri}
+                    <FallbackArtworkImage
+                      primarySrc={thumbUrl}
+                      fallbackSrc={fallbackThumbUri}
                       alt={`${pack.label} cel artwork pack`}
-                      width={320}
-                      height={180}
-                      unoptimized
+                      width={480}
+                      height={270}
                       className="h-full w-full object-cover"
                     />
                   </div>

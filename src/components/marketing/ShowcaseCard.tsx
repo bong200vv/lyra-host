@@ -1,10 +1,11 @@
-import Image from "next/image";
 import Link from "next/link";
 import { Play } from "lucide-react";
+import { FallbackArtworkImage } from "@/components/anime/FallbackArtworkImage";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import {
   getWorldPackLabel,
   renderWorldBackdropSvg,
+  resolveProjectCoverUrl,
   svgToDataUri,
 } from "@/lib/anime-art";
 import type { ProjectFormat } from "@/lib/types";
@@ -45,13 +46,18 @@ export function ShowcaseCard({
   const formatMeta = FORMAT_LABELS[item.format] ?? FORMAT_LABELS.visual_novel;
   const worldLabel = getWorldPackLabel(item.coverWorldPack);
 
-  const coverUri = svgToDataUri(
+  const fallbackCoverUri = svgToDataUri(
     renderWorldBackdropSvg(
       item.coverWorldPack,
       item.coverTimeOfDay,
       item.coverAccent,
       { idPrefix: `sc${cardIndex}` },
     ),
+  );
+  const primaryCoverUrl = resolveProjectCoverUrl(
+    item.slug,
+    item.coverWorldPack,
+    item.coverTimeOfDay,
   );
 
   const focusClass = isStage
@@ -75,12 +81,12 @@ export function ShowcaseCard({
         aria-hidden="true"
         className="block aspect-[16/9] w-full overflow-hidden bg-stage-ground"
       >
-        <Image
-          src={coverUri}
+        <FallbackArtworkImage
+          primarySrc={primaryCoverUrl}
+          fallbackSrc={fallbackCoverUri}
           alt={`${item.title} cel backdrop in ${worldLabel}`}
           width={960}
           height={540}
-          unoptimized
           className="h-full w-full object-cover"
         />
       </Link>
