@@ -18,8 +18,9 @@ export interface ReadPageShellProps {
 
 /**
  * Shared Impeccable Read-mode shell for /docs, /about, /privacy, /terms, and /security.
- * Uses a single 68ch reading column with horizontal section anchor navigation to prevent
- * first-viewport column imbalance, nested cards, or mobile horizontal overflow.
+ * Uses a single max-w-[56ch] reading column (~70-74 rendered chars/line in Manrope) with
+ * horizontal section anchor navigation to prevent first-viewport column imbalance,
+ * nested cards, or mobile horizontal overflow.
  */
 export function ReadPageShell({
   activePath,

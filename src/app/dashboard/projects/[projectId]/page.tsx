@@ -4,6 +4,10 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { serializeProject } from "@/app/api/projects/_helpers";
 import { ProjectOperationsView } from "@/components/dashboard/ProjectOperationsView";
+import {
+  normalizeProjectOperationsTab,
+  type SearchParamValue,
+} from "@/components/dashboard/types";
 import { MarketingFooter } from "@/components/marketing/MarketingFooter";
 import { MarketingHeader } from "@/components/marketing/MarketingHeader";
 import { buttonClasses } from "@/components/ui/Button";
@@ -28,7 +32,7 @@ export const metadata: Metadata = {
 
 interface ProjectOperationsPageProps {
   params: Promise<{ projectId: string }>;
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: SearchParamValue }>;
 }
 
 export default async function ProjectOperationsPage({
@@ -125,9 +129,7 @@ export default async function ProjectOperationsPage({
       .where(eq(releases.projectId, projectRow.id))
       .get()?.value ?? 0;
 
-  const rawTab = (query.tab ?? "").trim().toLowerCase();
-  const initialTab =
-    rawTab === "analytics" || rawTab === "domains" ? rawTab : "releases";
+  const initialTab = normalizeProjectOperationsTab(query.tab);
 
   return (
     <div className="flex min-h-screen flex-col overflow-x-clip bg-paper-ground text-ink-primary">

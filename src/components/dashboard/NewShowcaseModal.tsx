@@ -68,7 +68,11 @@ export function NewShowcaseModal({
     dialogRef,
     initialFocusRef: titleInputRef,
     returnFocusRef,
-    onClose,
+    onClose: () => {
+      if (!submitting) {
+        onClose();
+      }
+    },
   });
 
   useEffect(() => {

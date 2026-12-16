@@ -43,6 +43,9 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const fetchAbortRef = useRef<AbortController | null>(null);
   const didMountFiltersRef = useRef(false);
+  const activeWorkspaceIdRef = useRef(initialData.activeWorkspace.id);
+  const billingWorkspaceIdRef = useRef(initialData.billing.workspace.id);
+  const syncedInitialWorkspaceIdRef = useRef(initialData.activeWorkspace.id);
 
   const [activeWorkspace, setActiveWorkspace] = useState(
     initialData.activeWorkspace,
@@ -108,7 +111,10 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
           }),
         ];
 
-        if (refreshBilling) {
+        const shouldRefreshBilling =
+          refreshBilling || billingWorkspaceIdRef.current !== workspaceId;
+
+        if (shouldRefreshBilling) {
           requests.push(
             fetch(
               `/api/billing?workspaceId=${encodeURIComponent(workspaceId)}`,
@@ -143,6 +149,8 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
 
         if (billingRes && billingRes.ok) {
           const billData = (await billingRes.json()) as BillingSummaryPayload;
+          billingWorkspaceIdRef.current = billData.workspace.id;
+          activeWorkspaceIdRef.current = billData.workspace.id;
           setBilling(billData);
           setActiveWorkspace(billData.workspace);
         }
@@ -163,6 +171,34 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
   );
 
   useEffect(() => {
+    activeWorkspaceIdRef.current = activeWorkspace.id;
+  }, [activeWorkspace.id]);
+
+  useEffect(() => {
+    return () => {
+      fetchAbortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (
+      initialData.activeWorkspace.id === syncedInitialWorkspaceIdRef.current
+    ) {
+      return;
+    }
+    syncedInitialWorkspaceIdRef.current = initialData.activeWorkspace.id;
+    if (initialData.activeWorkspace.id !== activeWorkspaceIdRef.current) {
+      fetchAbortRef.current?.abort();
+      activeWorkspaceIdRef.current = initialData.activeWorkspace.id;
+      billingWorkspaceIdRef.current = initialData.billing.workspace.id;
+      setActiveWorkspace(initialData.activeWorkspace);
+      setBilling(initialData.billing);
+      setProjects(initialData.projects);
+      setProjectCount(initialData.projectCount);
+    }
+  }, [initialData]);
+
+  useEffect(() => {
     if (!didMountFiltersRef.current) {
       didMountFiltersRef.current = true;
       return;
@@ -170,7 +206,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
 
     const timer = setTimeout(() => {
       void fetchWorkspaceProjectsAndBilling(
-        activeWorkspace.id,
+        activeWorkspaceIdRef.current,
         { search, format: formatFilter, status: statusFilter },
         false,
       );
@@ -183,7 +219,6 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
     search,
     formatFilter,
     statusFilter,
-    activeWorkspace.id,
     fetchWorkspaceProjectsAndBilling,
   ]);
 
@@ -209,6 +244,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         return;
       }
 
+      activeWorkspaceIdRef.current = found.id;
       setActiveWorkspace(found);
       router.replace(
         `/dashboard?workspace=${encodeURIComponent(nextWorkspaceId)}`,

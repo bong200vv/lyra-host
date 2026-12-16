@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import { asc, count, eq, inArray } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { getWorkspaceBillingSummary } from "@/app/api/billing/service";
+import { SettingsClient } from "@/components/dashboard/SettingsClient";
 import {
-  SettingsClient,
-  type SettingsTabId,
-} from "@/components/dashboard/SettingsClient";
-import type { WorkspaceWithCounts } from "@/components/dashboard/types";
+  firstSearchParam,
+  normalizeSettingsTab,
+  type SearchParamValue,
+  type WorkspaceWithCounts,
+} from "@/components/dashboard/types";
 import { MarketingFooter } from "@/components/marketing/MarketingFooter";
 import { MarketingHeader } from "@/components/marketing/MarketingHeader";
 import { getDb } from "@/db";
@@ -24,36 +26,28 @@ export const metadata: Metadata = {
 };
 
 interface SettingsPageProps {
-  searchParams: Promise<{ tab?: string; workspace?: string }>;
-}
-
-function normalizeSettingsTab(raw: string | undefined): SettingsTabId {
-  const cleaned = (raw ?? "").trim().toLowerCase();
-  if (cleaned === "workspace" || cleaned === "team") {
-    return "workspace";
-  }
-  if (cleaned === "billing" || cleaned === "plans") {
-    return "billing";
-  }
-  return "profile";
+  searchParams: Promise<{
+    tab?: SearchParamValue;
+    workspace?: SearchParamValue;
+  }>;
 }
 
 export default async function SettingsPage({
   searchParams,
 }: SettingsPageProps) {
   const params = await searchParams;
+  const rawTab = firstSearchParam(params.tab).trim();
   const initialTab = normalizeSettingsTab(params.tab);
 
   const session = await getCurrentSession();
   if (!session) {
-    const target = params.tab
+    const target = rawTab
       ? `/settings?tab=${encodeURIComponent(initialTab)}`
       : "/settings";
     redirect(`/login?next=${encodeURIComponent(resolveSafeRedirect(target))}`);
   }
 
-  const requestedWorkspaceId =
-    typeof params.workspace === "string" ? params.workspace.trim() : "";
+  const requestedWorkspaceId = firstSearchParam(params.workspace).trim();
 
   const activeWorkspace =
     (requestedWorkspaceId

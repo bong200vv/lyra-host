@@ -1,5 +1,9 @@
 import type { BillingSummaryPayload } from "@/app/api/billing/service";
 import type { ProjectDto } from "@/app/api/projects/_helpers";
+import {
+  firstSearchParam,
+  type SearchParamValue,
+} from "@/components/marketing/showcase-types";
 import type { BadgeTone } from "@/components/ui/Badge";
 import type { ProjectAnalyticsSummary } from "@/lib/analytics/service";
 import type { CustomDomainDto } from "@/lib/domains/verifier";
@@ -224,4 +228,30 @@ export function formatUtcTimestamp(iso: string | null | undefined): string {
   }).format(new Date(ts));
 }
 
+export type SettingsTabId = "profile" | "workspace" | "billing";
+
+export type ProjectOperationsTabId = "releases" | "analytics" | "domains";
+
+export function normalizeSettingsTab(raw: SearchParamValue): SettingsTabId {
+  const cleaned = firstSearchParam(raw).trim().toLowerCase();
+  if (cleaned === "workspace" || cleaned === "team") {
+    return "workspace";
+  }
+  if (cleaned === "billing" || cleaned === "plans") {
+    return "billing";
+  }
+  return "profile";
+}
+
+export function normalizeProjectOperationsTab(
+  raw: SearchParamValue,
+): ProjectOperationsTabId {
+  const cleaned = firstSearchParam(raw).trim().toLowerCase();
+  if (cleaned === "analytics" || cleaned === "domains") {
+    return cleaned;
+  }
+  return "releases";
+}
+
+export { firstSearchParam, type SearchParamValue };
 export type { WorkspaceMemberWithUser };

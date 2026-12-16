@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { STATUS_META, getFormatMeta } from "@/components/studio/types";
@@ -10,18 +10,20 @@ import type { WorkspaceRole } from "@/lib/types";
 import { ProjectAnalyticsPanel } from "./ProjectAnalyticsPanel";
 import { ProjectDomainsPanel } from "./ProjectDomainsPanel";
 import { ProjectPublishPanel } from "./ProjectPublishPanel";
-import { VISIBILITY_BADGE_META, type DashboardProjectItem } from "./types";
+import {
+  VISIBILITY_BADGE_META,
+  type DashboardProjectItem,
+  type ProjectOperationsTabId,
+} from "./types";
 
 export interface ProjectOperationsViewProps {
   project: DashboardProjectItem;
   workspaceName: string;
   role: WorkspaceRole;
-  initialTab?: "releases" | "analytics" | "domains";
+  initialTab?: ProjectOperationsTabId;
 }
 
-type OpTabId = "releases" | "analytics" | "domains";
-
-const TABS: ReadonlyArray<{ id: OpTabId; label: string }> = [
+const TABS: ReadonlyArray<{ id: ProjectOperationsTabId; label: string }> = [
   { id: "releases", label: "Releases & Rollback" },
   { id: "analytics", label: "Analytics & Leads" },
   { id: "domains", label: "Custom Domains" },
@@ -33,8 +35,13 @@ export function ProjectOperationsView({
   role,
   initialTab = "releases",
 }: ProjectOperationsViewProps) {
-  const [activeTab, setActiveTab] = useState<OpTabId>(initialTab);
+  const [activeTab, setActiveTab] =
+    useState<ProjectOperationsTabId>(initialTab);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   const formatMeta = getFormatMeta(project.format);
   const statusMeta = STATUS_META[project.status] ?? STATUS_META.draft;

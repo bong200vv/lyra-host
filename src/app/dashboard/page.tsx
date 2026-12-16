@@ -4,7 +4,11 @@ import { redirect } from "next/navigation";
 import { getWorkspaceBillingSummary } from "@/app/api/billing/service";
 import { serializeProject } from "@/app/api/projects/_helpers";
 import { DashboardClient } from "@/components/dashboard/DashboardClient";
-import type { DashboardProjectItem } from "@/components/dashboard/types";
+import {
+  firstSearchParam,
+  type DashboardProjectItem,
+  type SearchParamValue,
+} from "@/components/dashboard/types";
 import { MarketingFooter } from "@/components/marketing/MarketingFooter";
 import { MarketingHeader } from "@/components/marketing/MarketingHeader";
 import { getDb } from "@/db";
@@ -21,7 +25,7 @@ export const metadata: Metadata = {
 };
 
 interface DashboardPageProps {
-  searchParams: Promise<{ workspace?: string }>;
+  searchParams: Promise<{ workspace?: SearchParamValue }>;
 }
 
 export default async function DashboardPage({
@@ -35,8 +39,7 @@ export default async function DashboardPage({
   }
 
   const params = await searchParams;
-  const requestedWorkspaceId =
-    typeof params.workspace === "string" ? params.workspace.trim() : "";
+  const requestedWorkspaceId = firstSearchParam(params.workspace).trim();
 
   const activeWorkspace =
     (requestedWorkspaceId

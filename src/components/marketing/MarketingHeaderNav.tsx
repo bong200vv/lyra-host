@@ -4,11 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Menu, X } from "lucide-react";
-import type { PublicUser } from "@/lib/types";
 import { Button, buttonClasses } from "@/components/ui/Button";
 
+export interface MarketingHeaderNavUser {
+  handle: string;
+}
+
 export interface MarketingHeaderNavProps {
-  user: PublicUser | null;
+  user: MarketingHeaderNavUser | null;
   theme?: "paper" | "stage";
   activePath?: string;
 }

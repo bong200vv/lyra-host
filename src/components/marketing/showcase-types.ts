@@ -54,23 +54,33 @@ export interface CreatorProfileResult {
 
 export type ExploreSortOption = "popular" | "newest";
 
-export function normalizeExploreFormat(raw: string | undefined): string {
-  const cleaned = (raw ?? "").trim().toLowerCase();
+export type SearchParamValue = string | string[] | undefined;
+
+export function firstSearchParam(raw: SearchParamValue): string {
+  if (typeof raw === "string") {
+    return raw;
+  }
+  if (Array.isArray(raw) && typeof raw[0] === "string") {
+    return raw[0];
+  }
+  return "";
+}
+
+export function normalizeExploreFormat(raw: SearchParamValue): string {
+  const cleaned = firstSearchParam(raw).trim().toLowerCase();
   if ((PROJECT_FORMATS as readonly string[]).includes(cleaned)) {
     return cleaned;
   }
   return "all";
 }
 
-export function normalizeExploreSort(
-  raw: string | undefined,
-): ExploreSortOption {
-  const cleaned = (raw ?? "").trim().toLowerCase();
+export function normalizeExploreSort(raw: SearchParamValue): ExploreSortOption {
+  const cleaned = firstSearchParam(raw).trim().toLowerCase();
   return cleaned === "newest" ? "newest" : "popular";
 }
 
-export function normalizeExploreQuery(raw: string | undefined): string {
-  return (raw ?? "").trim().slice(0, 100);
+export function normalizeExploreQuery(raw: SearchParamValue): string {
+  return firstSearchParam(raw).trim().slice(0, 100);
 }
 
 /**
@@ -80,16 +90,16 @@ export function normalizeExploreQuery(raw: string | undefined): string {
 export function filterAndSortPublicShowcases(
   items: readonly PublicShowcaseCardDto[],
   options?: {
-    q?: string;
-    format?: string;
-    sort?: string;
-    worldPack?: string;
+    q?: SearchParamValue;
+    format?: SearchParamValue;
+    sort?: SearchParamValue;
+    worldPack?: SearchParamValue;
   },
 ): PublicShowcaseCardDto[] {
   const q = normalizeExploreQuery(options?.q).toLowerCase();
   const format = normalizeExploreFormat(options?.format);
   const sort = normalizeExploreSort(options?.sort);
-  const worldPack = (options?.worldPack ?? "").trim().toLowerCase();
+  const worldPack = firstSearchParam(options?.worldPack).trim().toLowerCase();
 
   const filtered = items.filter((item) => {
     if (format !== "all" && item.format !== format) {

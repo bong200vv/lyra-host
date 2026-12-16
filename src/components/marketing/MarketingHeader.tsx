@@ -1,6 +1,8 @@
 import { getCurrentSession } from "@/lib/auth/session";
-import type { PublicUser } from "@/lib/types";
-import { MarketingHeaderNav } from "./MarketingHeaderNav";
+import {
+  MarketingHeaderNav,
+  type MarketingHeaderNavUser,
+} from "./MarketingHeaderNav";
 
 export interface MarketingHeaderProps {
   theme?: "paper" | "stage";
@@ -11,10 +13,10 @@ export async function MarketingHeader({
   theme = "paper",
   activePath = "",
 }: MarketingHeaderProps) {
-  let user: PublicUser | null = null;
+  let user: MarketingHeaderNavUser | null = null;
   try {
     const session = await getCurrentSession();
-    user = session?.user ?? null;
+    user = session ? { handle: session.user.handle } : null;
   } catch {
     user = null;
   }

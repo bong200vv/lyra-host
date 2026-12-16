@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -18,10 +24,11 @@ import { WorkspaceTeamTab } from "./WorkspaceTeamTab";
 import {
   ROLE_LABELS,
   readApiError,
+  type SettingsTabId,
   type WorkspaceWithCounts,
 } from "./types";
 
-export type SettingsTabId = "profile" | "workspace" | "billing";
+export type { SettingsTabId };
 
 export interface SettingsClientProps {
   initialUser: PublicUser;
@@ -48,6 +55,7 @@ export function SettingsClient({
 }: SettingsClientProps) {
   const router = useRouter();
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const syncedInitialWorkspaceIdRef = useRef(initialActiveWorkspaceId);
 
   const [user, setUser] = useState<PublicUser>(initialUser);
   const [workspaces, setWorkspaces] =
@@ -62,6 +70,26 @@ export function SettingsClient({
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
   const [loadingWorkspaceData, setLoadingWorkspaceData] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    if (initialActiveWorkspaceId === syncedInitialWorkspaceIdRef.current) {
+      return;
+    }
+    syncedInitialWorkspaceIdRef.current = initialActiveWorkspaceId;
+    setActiveWorkspaceId(initialActiveWorkspaceId);
+    setWorkspaces(initialWorkspaces);
+    setMembers(initialMembers);
+    setBilling(initialBilling);
+  }, [
+    initialActiveWorkspaceId,
+    initialWorkspaces,
+    initialMembers,
+    initialBilling,
+  ]);
 
   const activeWorkspace =
     workspaces.find((ws) => ws.id === activeWorkspaceId) ?? workspaces[0];

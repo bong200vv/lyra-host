@@ -25,6 +25,9 @@ import {
   canAdminWorkspace,
   canDeleteProject,
   canEditWorkspace,
+  firstSearchParam,
+  normalizeProjectOperationsTab,
+  normalizeSettingsTab,
 } from "@/components/dashboard/types";
 import { getDb } from "@/db";
 import { sessions } from "@/db/schema";
@@ -164,6 +167,26 @@ describe("M4 Creator Dashboard, Settings Actions & Team RBAC (F05-UI & F20)", ()
     expect(wrongCurr.ok).toBe(false);
     if (!wrongCurr.ok) {
       expect(wrongCurr.code).toBe("INVALID_CURRENT_PASSWORD");
+    }
+
+    // Reject whitespace-only new passwords (P4 guard)
+    const whitespaceOnly = await changePasswordAction({
+      currentPassword: "InitialPassword2026!",
+      newPassword: "        ",
+    });
+    expect(whitespaceOnly.ok).toBe(false);
+    if (!whitespaceOnly.ok) {
+      expect(whitespaceOnly.code).toBe("VALIDATION_ERROR");
+      expect(whitespaceOnly.error).toMatch(/whitespace only/i);
+    }
+
+    const whitespaceTabs = await changePasswordAction({
+      currentPassword: "InitialPassword2026!",
+      newPassword: "\t \n     \r",
+    });
+    expect(whitespaceTabs.ok).toBe(false);
+    if (!whitespaceTabs.ok) {
+      expect(whitespaceTabs.code).toBe("VALIDATION_ERROR");
     }
 
     const rotated = await changePasswordAction({
@@ -458,5 +481,33 @@ describe("M4 Creator Dashboard, Settings Actions & Team RBAC (F05-UI & F20)", ()
       { params: Promise.resolve({ id: workspace.id, memberId: member.id }) },
     );
     expect(removeMember.status).toBe(200);
+  });
+
+  it("coerces duplicate array-valued Settings and Project Operations query params safely (C1 regression)", () => {
+    expect(normalizeSettingsTab(undefined)).toBe("profile");
+    expect(normalizeSettingsTab("billing")).toBe("billing");
+    expect(normalizeSettingsTab(["billing", "profile"])).toBe("billing");
+    expect(normalizeSettingsTab(["  TEAM ", "billing"])).toBe("workspace");
+    expect(normalizeSettingsTab(["plans", "profile"])).toBe("billing");
+    expect(normalizeSettingsTab(["unknown", "billing"])).toBe("profile");
+    expect(normalizeSettingsTab([])).toBe("profile");
+
+    expect(normalizeProjectOperationsTab(undefined)).toBe("releases");
+    expect(normalizeProjectOperationsTab("domains")).toBe("domains");
+    expect(normalizeProjectOperationsTab(["analytics", "domains"])).toBe(
+      "analytics",
+    );
+    expect(normalizeProjectOperationsTab([" DOMAINS ", "analytics"])).toBe(
+      "domains",
+    );
+    expect(normalizeProjectOperationsTab(["bogus", "domains"])).toBe(
+      "releases",
+    );
+    expect(normalizeProjectOperationsTab([])).toBe("releases");
+
+    expect(firstSearchParam(["ws_seed_studio_takahashi", "ws_other"])).toBe(
+      "ws_seed_studio_takahashi",
+    );
+    expect(firstSearchParam([])).toBe("");
   });
 });

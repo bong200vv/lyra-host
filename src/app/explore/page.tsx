@@ -7,6 +7,7 @@ import {
   normalizeExploreQuery,
   normalizeExploreSort,
   queryPublicShowcases,
+  type SearchParamValue,
 } from "@/components/marketing/showcase-queries";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getAppUrl } from "@/lib/env";
@@ -24,9 +25,9 @@ export const metadata: Metadata = {
 
 interface ExplorePageProps {
   searchParams: Promise<{
-    q?: string;
-    format?: string;
-    sort?: string;
+    q?: SearchParamValue;
+    format?: SearchParamValue;
+    sort?: SearchParamValue;
   }>;
 }
 

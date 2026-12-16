@@ -9,7 +9,12 @@ import { POST as createProjectPOST } from "@/app/api/projects/route";
 import { POST as publishPOST } from "@/app/api/publish/route";
 import {
   FALLBACK_HERO_DEMO,
+  filterAndSortPublicShowcases,
+  firstSearchParam,
   loadHeroShowcaseDemo,
+  normalizeExploreFormat,
+  normalizeExploreQuery,
+  normalizeExploreSort,
   queryCreatorProfileByHandle,
   queryPublicShowcases,
 } from "@/components/marketing/showcase-queries";
@@ -341,5 +346,47 @@ describe("M4 Public Explore, Creator Profiles (/u/[handle]), Hero Demo & Fork (F
       { params: Promise.resolve({ projectId: "prj_seed_02" }) },
     );
     expect(blockedFork.status).toBe(403);
+  });
+
+  it("coerces duplicate array-valued Explore searchParams safely without throwing (C1 regression)", async () => {
+    expect(firstSearchParam(undefined)).toBe("");
+    expect(firstSearchParam("single")).toBe("single");
+    expect(firstSearchParam(["first", "second"])).toBe("first");
+    expect(firstSearchParam([])).toBe("");
+
+    expect(normalizeExploreFormat(["visual_novel", "storyboard"])).toBe(
+      "visual_novel",
+    );
+    expect(normalizeExploreFormat(["  STORYBOARD ", "visual_novel"])).toBe(
+      "storyboard",
+    );
+    expect(normalizeExploreFormat(["bogus", "storyboard"])).toBe("all");
+    expect(normalizeExploreFormat([])).toBe("all");
+
+    expect(normalizeExploreSort(["newest", "popular"])).toBe("newest");
+    expect(normalizeExploreSort(["popular", "newest"])).toBe("popular");
+    expect(normalizeExploreSort(["invalid", "newest"])).toBe("popular");
+    expect(normalizeExploreSort([])).toBe("popular");
+
+    expect(normalizeExploreQuery(["  shibuya ", "kyoto"])).toBe("shibuya");
+    expect(normalizeExploreQuery(["a".repeat(150), "b"])).toHaveLength(100);
+    expect(normalizeExploreQuery([])).toBe("");
+
+    await seedDatabase();
+    const seeded = queryPublicShowcases({ limit: 100 });
+    const filtered = filterAndSortPublicShowcases(seeded, {
+      q: ["shibuya", "kyoto"],
+      format: ["storyboard", "visual_novel"],
+      sort: ["newest", "popular"],
+      worldPack: ["shibuya_rain", "kyoto_shrine"],
+    });
+    expect(filtered.map((p) => p.slug)).toEqual(["shibuya-rain-requiem"]);
+
+    const queried = queryPublicShowcases({
+      q: ["shibuya", "other"],
+      format: ["storyboard", "visual_novel"],
+      sort: ["newest", "popular"],
+    });
+    expect(queried.map((p) => p.slug)).toEqual(["shibuya-rain-requiem"]);
   });
 });

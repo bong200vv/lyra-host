@@ -6,6 +6,7 @@ import { validateHandle } from "@/lib/slugs";
 import type { ProjectFormat, TimeOfDay } from "@/lib/types";
 import {
   filterAndSortPublicShowcases,
+  firstSearchParam,
   normalizeExploreFormat,
   normalizeExploreQuery,
   normalizeExploreSort,
@@ -13,10 +14,12 @@ import {
   type ExploreSortOption,
   type HeroDemoPayload,
   type PublicShowcaseCardDto,
+  type SearchParamValue,
 } from "./showcase-types";
 
 export {
   filterAndSortPublicShowcases,
+  firstSearchParam,
   normalizeExploreFormat,
   normalizeExploreQuery,
   normalizeExploreSort,
@@ -24,6 +27,7 @@ export {
   type ExploreSortOption,
   type HeroDemoPayload,
   type PublicShowcaseCardDto,
+  type SearchParamValue,
 };
 
 /**
@@ -262,10 +266,10 @@ export function loadHeroShowcaseDemo(): HeroDemoPayload {
  * NEVER selects or returns email, passwordHash, or accessPasswordHash.
  */
 export function queryPublicShowcases(options?: {
-  q?: string;
-  format?: string;
-  worldPack?: string;
-  sort?: string;
+  q?: SearchParamValue;
+  format?: SearchParamValue;
+  worldPack?: SearchParamValue;
+  sort?: SearchParamValue;
   limit?: number;
   authorId?: string;
 }): PublicShowcaseCardDto[] {

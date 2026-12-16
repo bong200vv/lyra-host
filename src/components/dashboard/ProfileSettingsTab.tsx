@@ -124,6 +124,11 @@ export function ProfileSettingsTab({
       return;
     }
 
+    if (newPassword.trim().length === 0) {
+      setPasswordError("New password cannot be whitespace only.");
+      return;
+    }
+
     if (newPassword !== confirmPassword) {
       setPasswordError("New password and confirmation do not match.");
       return;
@@ -271,7 +276,7 @@ export function ProfileSettingsTab({
                   <label
                     key={palette}
                     className={[
-                      "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium transition-colors duration-150 ease-editorial",
+                      "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium transition-colors duration-150 ease-editorial focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-aizome",
                       selected
                         ? "border-aizome bg-aizome-soft text-aizome"
                         : "border-line-hairline bg-paper-elevated text-ink-primary hover:bg-paper-subtle",

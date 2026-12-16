@@ -25,7 +25,11 @@ const changePasswordSchema = z.object({
   newPassword: z
     .string()
     .min(8, "New password must be at least 8 characters.")
-    .max(128, "New password must be at most 128 characters."),
+    .max(128, "New password must be at most 128 characters.")
+    .refine(
+      (val) => val.trim().length > 0,
+      "New password cannot be whitespace only.",
+    ),
 });
 
 const workspaceIdSchema = z
