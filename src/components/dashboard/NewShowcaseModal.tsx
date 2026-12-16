@@ -8,10 +8,10 @@ import {
   type FormEvent,
   type RefObject,
 } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
+import { FallbackArtworkImage } from "@/components/anime/FallbackArtworkImage";
 import {
   FORMAT_OPTIONS,
   VISIBILITY_OPTIONS,
@@ -19,7 +19,12 @@ import {
 } from "@/components/studio/types";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { renderWorldBackdropSvg, svgToDataUri } from "@/lib/anime-art";
+import {
+  getWorldBackdropMediaUrls,
+  renderWorldBackdropSvg,
+  svgToDataUri,
+  WORLD_PACK_HERO_TIME,
+} from "@/lib/anime-art";
 import type {
   PlanConfig,
   ProjectFormat,
@@ -115,18 +120,21 @@ export function NewShowcaseModal({
     WORLD_PACK_CATALOG.find((item) => item.id === worldPack) ??
     WORLD_PACK_CATALOG[0];
 
+  const heroTime = WORLD_PACK_HERO_TIME[worldPack] ?? "dusk";
+
   const previewUri = useMemo(
     () =>
       svgToDataUri(
         renderWorldBackdropSvg(
           worldPack,
-          "dusk",
+          heroTime,
           selectedPackMeta?.defaultAccent ?? "#c50516",
           { idPrefix: "newproj" },
         ),
       ),
-    [worldPack, selectedPackMeta],
+    [worldPack, heroTime, selectedPackMeta],
   );
+  const previewWebpUrl = getWorldBackdropMediaUrls(worldPack, heroTime).webpUrl;
 
   if (!open) {
     return null;
@@ -343,12 +351,12 @@ export function NewShowcaseModal({
 
           <div className="overflow-hidden rounded-md bg-stage-ground">
             <div className="aspect-[16/9] w-full">
-              <Image
-                src={previewUri}
+              <FallbackArtworkImage
+                primarySrc={previewWebpUrl}
+                fallbackSrc={previewUri}
                 alt={`${selectedPackMeta?.label ?? "World"} preview`}
                 width={640}
                 height={360}
-                unoptimized
                 className="h-full w-full object-cover"
               />
             </div>

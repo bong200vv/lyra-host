@@ -12,3 +12,11 @@ export {
   type CharacterAvatarProps,
   type CharacterAvatarSize,
 } from "./CharacterAvatar";
+export {
+  FallbackArtworkImage,
+  type FallbackArtworkImageProps,
+} from "./FallbackArtworkImage";
+export {
+  StageBackdropMedia,
+  type StageBackdropMediaProps,
+} from "./StageBackdropMedia";

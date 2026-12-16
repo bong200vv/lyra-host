@@ -17,6 +17,7 @@ import type {
   WorldPack,
 } from "@/lib/types";
 import { AtmosphereOverlay } from "./AtmosphereOverlay";
+import { StageBackdropMedia } from "./StageBackdropMedia";
 
 export interface AnimeStageScene {
   id?: string;
@@ -109,13 +110,12 @@ export function AnimeStage({
     >
       {/* Part 1: Cel Viewport */}
       <div className="relative aspect-[16/9] w-full overflow-hidden bg-stage-ground">
-        <Image
-          src={backdropUri}
+        <StageBackdropMedia
+          worldPack={scene.worldPack}
+          timeOfDay={scene.timeOfDay}
+          fallbackSvgUri={backdropUri}
           alt={`${scene.title || "Scene"} — ${worldLabel} (${timeLabel})`}
-          width={960}
-          height={540}
-          unoptimized
-          className="h-full w-full object-cover"
+          enableVideo={!compact}
         />
 
         <AtmosphereOverlay atmosphere={scene.atmosphere} />
