@@ -194,33 +194,66 @@ export function deriveHandleFromName(
 }
 
 function sliceBase(base: string, maxLen: number): string {
-  return base.slice(0, Math.max(1, maxLen)).replace(/-+$/g, "");
+  if (maxLen < 1) {
+    return "";
+  }
+  return base.slice(0, maxLen).replace(/-+$/g, "");
+}
+
+function buildSuffixedCandidate(
+  base: string,
+  suffix: string,
+  maxLen: number,
+): string {
+  const head = sliceBase(base, maxLen - suffix.length);
+  if (!head) {
+    return "";
+  }
+  return `${head}${suffix}`;
 }
 
 export async function generateUniqueSlug(
   baseInput: string,
   exists: (candidate: string) => boolean | Promise<boolean>,
   fallbackPrefix = "showcase",
+  maxLength = SLUG_MAX_LENGTH,
 ): Promise<string> {
-  let base = normalizeSlug(baseInput, SLUG_MAX_LENGTH);
+  const effectiveMax = Math.max(
+    SLUG_MIN_LENGTH,
+    Math.min(SLUG_MAX_LENGTH, Math.floor(maxLength)),
+  );
+
+  const isValidCandidate = (candidate: string): boolean => {
+    if (candidate.length > effectiveMax) {
+      return false;
+    }
+    return effectiveMax <= HANDLE_MAX_LENGTH
+      ? validateHandle(candidate).valid
+      : validateSlug(candidate).valid;
+  };
+
+  let base = normalizeSlug(baseInput, effectiveMax);
   if (base.length < SLUG_MIN_LENGTH) {
     base = normalizeSlug(
       base ? `${fallbackPrefix}-${base}` : fallbackPrefix,
-      SLUG_MAX_LENGTH,
+      effectiveMax,
     );
   }
   if (isReservedSlug(base)) {
-    base = normalizeSlug(`${base}-studio`, SLUG_MAX_LENGTH);
+    const reservedSuffix =
+      fallbackPrefix === "creator" ? "-creator" : "-studio";
+    const suffixed = buildSuffixedCandidate(base, reservedSuffix, effectiveMax);
+    base = normalizeSlug(suffixed || `${base}${reservedSuffix}`, effectiveMax);
   }
 
-  if (validateSlug(base).valid && !(await exists(base))) {
+  if (isValidCandidate(base) && !(await exists(base))) {
     return base;
   }
 
   for (let n = 2; n <= 20; n += 1) {
     const suffix = `-${n}`;
-    const candidate = `${sliceBase(base, SLUG_MAX_LENGTH - suffix.length)}${suffix}`;
-    if (validateSlug(candidate).valid && !(await exists(candidate))) {
+    const candidate = buildSuffixedCandidate(base, suffix, effectiveMax);
+    if (isValidCandidate(candidate) && !(await exists(candidate))) {
       return candidate;
     }
   }
@@ -228,11 +261,18 @@ export async function generateUniqueSlug(
   for (let attempt = 0; attempt < 20; attempt += 1) {
     const rand = crypto.randomBytes(3).toString("hex").slice(0, 5);
     const suffix = `-${rand}`;
-    const candidate = `${sliceBase(base, SLUG_MAX_LENGTH - suffix.length)}${suffix}`;
-    if (validateSlug(candidate).valid && !(await exists(candidate))) {
+    const candidate = buildSuffixedCandidate(base, suffix, effectiveMax);
+    if (isValidCandidate(candidate) && !(await exists(candidate))) {
       return candidate;
     }
   }
 
   throw new Error("Unable to allocate a unique slug after retries.");
+}
+
+export async function generateUniqueHandle(
+  baseInput: string,
+  exists: (candidate: string) => boolean | Promise<boolean>,
+): Promise<string> {
+  return generateUniqueSlug(baseInput, exists, "creator", HANDLE_MAX_LENGTH);
 }

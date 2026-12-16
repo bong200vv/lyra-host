@@ -10,6 +10,7 @@ import {
   verifySignedSessionCookie,
   verifyTurnstileToken,
 } from "@/lib/auth";
+import { HANDLE_MAX_LENGTH, validateHandle } from "@/lib/slugs";
 import { POST as loginPost } from "@/app/api/auth/login/route";
 import { POST as logoutPost } from "@/app/api/auth/logout/route";
 import { GET as meGet, PATCH as mePatch } from "@/app/api/auth/me/route";
@@ -269,5 +270,124 @@ describe("authentication, sessions, and turnstile", () => {
     expect(wrongPass.status).toBe(401);
     expect(unknownEmail.status).toBe(401);
     expect((await wrongPass.json()).error).toBe((await unknownEmail.json()).error);
+  });
+
+  it("keeps colliding auto-derived handles within HANDLE_MAX_LENGTH (32) during signup", async () => {
+    const firstRes = await signupPost(
+      makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
+        email: "alpha@lyra.host",
+        password: "ValidPassword2026!",
+        displayName: "Tokyo Cel Animation Production Workshop Alpha",
+      }),
+    );
+    expect(firstRes.status).toBe(201);
+    const firstBody = await firstRes.json();
+
+    const secondRes = await signupPost(
+      makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
+        email: "beta@lyra.host",
+        password: "ValidPassword2026!",
+        displayName: "Tokyo Cel Animation Production Workshop Beta",
+      }),
+    );
+    expect(secondRes.status).toBe(201);
+    const secondBody = await secondRes.json();
+
+    const thirdRes = await signupPost(
+      makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
+        email: "gamma@lyra.host",
+        password: "ValidPassword2026!",
+        displayName: "Tokyo Cel Animation Production Workshop Gamma",
+      }),
+    );
+    expect(thirdRes.status).toBe(201);
+    const thirdBody = await thirdRes.json();
+
+    const handles = [
+      firstBody.user.handle as string,
+      secondBody.user.handle as string,
+      thirdBody.user.handle as string,
+    ];
+    expect(new Set(handles).size).toBe(3);
+    for (const handle of handles) {
+      expect(handle.length).toBeLessThanOrEqual(HANDLE_MAX_LENGTH);
+      expect(validateHandle(handle).valid).toBe(true);
+    }
+  });
+
+  it("fails closed with 401 and deletes corrupt session rows whose expires_at parses to NaN", async () => {
+    const signupRes = await signupPost(
+      makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
+        email: "corrupt-expiry@lyra.host",
+        password: "ValidPassword2026!",
+        displayName: "Corrupt Expiry Check",
+      }),
+    );
+    expect(signupRes.status).toBe(201);
+    const { user } = await signupRes.json();
+    const cookieHeader = extractCookieHeader(signupRes);
+
+    // Corrupt sessions.expires_at to a non-date string (Date.parse -> NaN)
+    getDb()
+      .update(sessions)
+      .set({ expiresAt: "not-a-valid-date" })
+      .where(eq(sessions.userId, user.id))
+      .run();
+
+    const meRes = await meGet(
+      makeJsonRequest("http://localhost:3000/api/auth/me", "GET", undefined, cookieHeader),
+    );
+    expect(meRes.status).toBe(401);
+
+    const remaining = getDb()
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.userId, user.id))
+      .all();
+    expect(remaining).toHaveLength(0);
+  });
+
+  it("honors custom SESSION_COOKIE_NAME across signup, me, and logout", async () => {
+    const prev = process.env.SESSION_COOKIE_NAME;
+    process.env.SESSION_COOKIE_NAME = "lyra_custom_sid";
+    try {
+      const signupRes = await signupPost(
+        makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
+          email: "custom-cookie@lyra.host",
+          password: "ValidPassword2026!",
+          displayName: "Custom Cookie User",
+        }),
+      );
+      expect(signupRes.status).toBe(201);
+      const setCookies = signupRes.headers.getSetCookie();
+      expect(setCookies.some((c) => c.startsWith("lyra_custom_sid="))).toBe(true);
+
+      const cookieHeader = extractCookieHeader(signupRes);
+      const meRes = await meGet(
+        makeJsonRequest("http://localhost:3000/api/auth/me", "GET", undefined, cookieHeader),
+      );
+      expect(meRes.status).toBe(200);
+
+      const logoutRes = await logoutPost(
+        makeJsonRequest("http://localhost:3000/api/auth/logout", "POST", undefined, cookieHeader),
+      );
+      expect(logoutRes.status).toBe(200);
+      expect(
+        logoutRes.headers
+          .getSetCookie()
+          .some((c) => c.startsWith("lyra_custom_sid=;")),
+      ).toBe(true);
+
+      const afterLogout = await meGet(
+        makeJsonRequest("http://localhost:3000/api/auth/me", "GET", undefined, cookieHeader),
+      );
+      expect(afterLogout.status).toBe(401);
+    } finally {
+      if (prev === undefined) {
+        delete process.env.SESSION_COOKIE_NAME;
+      } else {
+        process.env.SESSION_COOKIE_NAME = prev;
+      }
+    }
   });
 });

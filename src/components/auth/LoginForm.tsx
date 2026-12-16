@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { TurnstileField } from "@/components/ui/TurnstileField";
+import { resolveSafeRedirect } from "@/lib/auth/redirect";
 
 export interface LoginFormProps {
   nextPath?: string;
@@ -23,13 +24,6 @@ const DEMO_ACCOUNTS = [
     password: "LyraStudio2026!",
   },
 ] as const;
-
-function resolveSafeRedirect(nextPath?: string): string {
-  if (nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")) {
-    return nextPath;
-  }
-  return "/";
-}
 
 export function LoginForm({ nextPath }: LoginFormProps) {
   const router = useRouter();

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { TurnstileField } from "@/components/ui/TurnstileField";
+import { resolveSafeRedirect } from "@/lib/auth/redirect";
 
 export interface SignupFormProps {
   nextPath?: string;
@@ -23,13 +24,6 @@ function suggestHandle(name: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 32)
     .replace(/-+$/g, "");
-}
-
-function resolveSafeRedirect(nextPath?: string): string {
-  if (nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")) {
-    return nextPath;
-  }
-  return "/";
 }
 
 export function SignupForm({ nextPath }: SignupFormProps) {

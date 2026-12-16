@@ -81,7 +81,7 @@ export default async function HomePage() {
             then ship immutable releases to live {hostDomain} URLs.
           </p>
 
-          <div className="mt-8 flex flex-wrap items-center gap-3">
+          <div className="mt-8 flex min-w-0 flex-wrap items-center gap-3">
             {session ? (
               <>
                 <Link
@@ -90,7 +90,7 @@ export default async function HomePage() {
                 >
                   Browse published showcases
                 </Link>
-                <p className="text-sm font-medium text-ink-secondary">
+                <p className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-sm font-medium text-ink-secondary">
                   Signed in as{" "}
                   <span className="font-mono text-ink-primary">
                     @{session.user.handle}
@@ -200,11 +200,11 @@ export default async function HomePage() {
                       </p>
                     </div>
 
-                    <div className="mt-5 flex items-center justify-between gap-3 border-t border-line-hairline pt-4 text-xs text-ink-secondary">
-                      <span className="shrink-0 font-medium">
+                    <div className="mt-5 flex min-w-0 items-center justify-between gap-3 border-t border-line-hairline pt-4 text-xs text-ink-secondary">
+                      <span className="min-w-0 max-w-[45%] truncate font-medium">
                         @{project.authorHandle}
                       </span>
-                      <code className="truncate font-mono text-xs text-aizome">
+                      <code className="min-w-0 truncate font-mono text-xs text-aizome">
                         {hostDomain}/s/{project.slug}
                       </code>
                     </div>

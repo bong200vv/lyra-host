@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  HANDLE_MAX_LENGTH,
   RESERVED_SLUGS,
   deriveHandleFromName,
+  generateUniqueHandle,
   generateUniqueSlug,
   normalizeSlug,
   validateHandle,
@@ -89,5 +91,36 @@ describe("slugs and creator handles", () => {
 
     const second = await generateUniqueSlug("admin", (c) => taken.has(c));
     expect(second).toBe("admin-studio-2");
+  });
+
+  it("enforces HANDLE_MAX_LENGTH (32) across numeric and random-hex collisions without double hyphens", async () => {
+    const taken = new Set<string>();
+    const longBase = "Tokyo Cel Animation Production Workshop Alpha";
+
+    // Allocate 22 colliding handles to exercise base, -2..-9, -10..-20, and random hex fallback
+    for (let i = 0; i < 22; i += 1) {
+      const allocated = await generateUniqueSlug(
+        longBase,
+        (c) => taken.has(c),
+        "creator",
+        HANDLE_MAX_LENGTH,
+      );
+      expect(allocated.length).toBeLessThanOrEqual(HANDLE_MAX_LENGTH);
+      expect(allocated).not.toContain("--");
+      expect(validateHandle(allocated).valid).toBe(true);
+      expect(taken.has(allocated)).toBe(false);
+      taken.add(allocated);
+    }
+
+    // Ensure slicing right before a hyphen never creates "--" or trailing "-"
+    const hyphenBoundary = "tokyo-cel-animation-productio-ww";
+    const boundaryTaken = new Set([hyphenBoundary]);
+    const boundaryResolved = await generateUniqueHandle(
+      hyphenBoundary,
+      (c) => boundaryTaken.has(c),
+    );
+    expect(boundaryResolved).toBe("tokyo-cel-animation-productio-2");
+    expect(boundaryResolved.length).toBeLessThanOrEqual(HANDLE_MAX_LENGTH);
+    expect(validateHandle(boundaryResolved).valid).toBe(true);
   });
 });

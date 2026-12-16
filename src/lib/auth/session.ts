@@ -4,11 +4,16 @@ import { cookies } from "next/headers";
 import type { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { sessions, users, workspaceMembers, workspaces } from "@/db/schema";
-import { getAppUrl, getSessionSecret } from "@/lib/env";
+import {
+  DEFAULT_SESSION_COOKIE_NAME,
+  getAppUrl,
+  getSessionCookieName,
+  getSessionSecret,
+} from "@/lib/env";
 import type { SessionContext, WorkspaceSummary } from "@/lib/types";
 import { toPublicUser } from "./errors";
 
-export const SESSION_COOKIE_NAME = "lyra_session";
+export const SESSION_COOKIE_NAME = DEFAULT_SESSION_COOKIE_NAME;
 export const WORKSPACE_COOKIE_NAME = "lyra_workspace";
 export const SESSION_TTL_SECONDS = 14 * 24 * 60 * 60;
 export const SESSION_TTL_MS = SESSION_TTL_SECONDS * 1000;
@@ -63,7 +68,7 @@ export function verifySignedSessionCookie(
 export function parseCookieHeader(
   cookieHeader: string | null,
 ): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null);
   if (!cookieHeader) {
     return out;
   }
@@ -91,10 +96,11 @@ export function parseCookieHeader(
 export async function readAuthCookies(
   req?: Request,
 ): Promise<{ sessionCookie: string | null; workspaceId: string | null }> {
+  const sessionCookieName = getSessionCookieName();
   if (req) {
     const parsed = parseCookieHeader(req.headers.get("cookie"));
     return {
-      sessionCookie: parsed[SESSION_COOKIE_NAME] ?? null,
+      sessionCookie: parsed[sessionCookieName] ?? null,
       workspaceId: parsed[WORKSPACE_COOKIE_NAME] ?? null,
     };
   }
@@ -102,7 +108,7 @@ export async function readAuthCookies(
   try {
     const store = await cookies();
     return {
-      sessionCookie: store.get(SESSION_COOKIE_NAME)?.value ?? null,
+      sessionCookie: store.get(sessionCookieName)?.value ?? null,
       workspaceId: store.get(WORKSPACE_COOKIE_NAME)?.value ?? null,
     };
   } catch {
@@ -133,7 +139,7 @@ export function setSessionCookie(
     maxAge: SESSION_TTL_SECONDS,
   };
 
-  res.cookies.set(SESSION_COOKIE_NAME, signedValue, baseOptions);
+  res.cookies.set(getSessionCookieName(), signedValue, baseOptions);
   if (workspaceId) {
     res.cookies.set(WORKSPACE_COOKIE_NAME, workspaceId, baseOptions);
   }
@@ -149,7 +155,7 @@ export function clearSessionCookie(res: NextResponse): void {
     expires: new Date(0),
   };
 
-  res.cookies.set(SESSION_COOKIE_NAME, "", clearOptions);
+  res.cookies.set(getSessionCookieName(), "", clearOptions);
   res.cookies.set(WORKSPACE_COOKIE_NAME, "", clearOptions);
 }
 
@@ -222,7 +228,8 @@ export async function getCurrentSession(
     return null;
   }
 
-  if (Date.parse(row.session.expiresAt) <= Date.now()) {
+  const expiresAtMs = Date.parse(row.session.expiresAt);
+  if (!Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now()) {
     db.delete(sessions).where(eq(sessions.id, row.session.id)).run();
     return null;
   }

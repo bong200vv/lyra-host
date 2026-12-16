@@ -19,6 +19,7 @@ import {
   verifyTurnstileToken,
 } from "@/lib/auth";
 import {
+  HANDLE_MAX_LENGTH,
   deriveHandleFromName,
   generateUniqueSlug,
   validateHandle,
@@ -121,6 +122,7 @@ export async function POST(req: Request) {
           return Boolean(hit);
         },
         "creator",
+        HANDLE_MAX_LENGTH,
       );
     }
 

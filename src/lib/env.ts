@@ -3,6 +3,9 @@ import type { StorageDriver } from "./types";
 
 export const DEV_FALLBACK_SESSION_SECRET =
   "lyra-dev-session-secret-do-not-use-in-production-0000";
+export const DEFAULT_SESSION_COOKIE_NAME = "lyra_session";
+
+const SAFE_COOKIE_NAME_REGEX = /^[A-Za-z0-9_-]{1,64}$/;
 
 let warnedInsecureProdSecret = false;
 
@@ -33,6 +36,7 @@ export interface LyraEnvSnapshot {
   publicAppUrl: string;
   hostBaseDomain: string;
   databaseUrl: string;
+  sessionCookieName: string;
   storageDriver: StorageDriver;
   localStorageDir: string;
   s3: S3EnvConfig;
@@ -121,6 +125,19 @@ export function getSessionSecret(): string {
   }
 
   return DEV_FALLBACK_SESSION_SECRET;
+}
+
+export function getSessionCookieName(): string {
+  const raw = readEnv("SESSION_COOKIE_NAME");
+  if (!raw) {
+    return DEFAULT_SESSION_COOKIE_NAME;
+  }
+  if (!SAFE_COOKIE_NAME_REGEX.test(raw)) {
+    throw new Error(
+      `Invalid SESSION_COOKIE_NAME "${raw}". Expected 1-64 alphanumeric, underscore, or hyphen characters.`,
+    );
+  }
+  return raw;
 }
 
 export function getStorageDriver(): StorageDriver {
@@ -223,6 +240,7 @@ export function getEnv(): LyraEnvSnapshot {
     publicAppUrl: getPublicAppUrl(),
     hostBaseDomain: getHostBaseDomain(),
     databaseUrl: getDatabaseUrl(),
+    sessionCookieName: getSessionCookieName(),
     storageDriver: getStorageDriver(),
     localStorageDir: getLocalStorageDir(),
     s3: getS3Config(),

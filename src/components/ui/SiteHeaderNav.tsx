@@ -82,11 +82,14 @@ export function SiteHeaderNav({ user }: SiteHeaderNavProps) {
           ))}
         </nav>
 
-        <div className="hidden items-center gap-2 md:flex">
+        <div className="hidden min-w-0 items-center gap-2 md:flex">
           {user ? (
             <>
-              <span className="inline-flex min-h-11 items-center px-3 font-mono text-sm text-ink-primary">
-                @{user.handle}
+              <span
+                title={`@${user.handle}`}
+                className="inline-flex min-h-11 max-w-[16rem] items-center px-3 font-mono text-sm text-ink-primary"
+              >
+                <span className="truncate">@{user.handle}</span>
               </span>
               <Button
                 variant="secondary"
@@ -149,10 +152,10 @@ export function SiteHeaderNav({ user }: SiteHeaderNavProps) {
             ))}
           </nav>
 
-          <div className="mt-4 flex flex-col gap-2 border-t border-line-hairline pt-4">
+          <div className="mt-4 flex min-w-0 flex-col gap-2 border-t border-line-hairline pt-4">
             {user ? (
               <>
-                <p className="px-3 py-1 font-mono text-sm text-ink-secondary">
+                <p className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] px-3 py-1 font-mono text-sm text-ink-secondary">
                   Signed in as @{user.handle}
                 </p>
                 <Button

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  DEFAULT_SESSION_COOKIE_NAME,
   DEV_FALLBACK_SESSION_SECRET,
   buildEmbedProjectUrl,
   buildHostedProjectUrl,
@@ -8,6 +9,7 @@ import {
   getCompanyLegalName,
   getDatabaseUrl,
   getHostBaseDomain,
+  getSessionCookieName,
   getSessionSecret,
   getStorageDriver,
   resolveSqlitePath,
@@ -73,5 +75,16 @@ describe("env accessors", () => {
 
     env.SESSION_SECRET = "0123456789abcdef0123456789abcdef";
     expect(getSessionSecret()).toBe("0123456789abcdef0123456789abcdef");
+  });
+
+  it("reads SESSION_COOKIE_NAME dynamically with safe cookie-token validation", () => {
+    delete process.env.SESSION_COOKIE_NAME;
+    expect(getSessionCookieName()).toBe(DEFAULT_SESSION_COOKIE_NAME);
+
+    process.env.SESSION_COOKIE_NAME = "  lyra_prod_session  ";
+    expect(getSessionCookieName()).toBe("lyra_prod_session");
+
+    process.env.SESSION_COOKIE_NAME = "bad;cookie=name";
+    expect(() => getSessionCookieName()).toThrow(/Invalid SESSION_COOKIE_NAME/);
   });
 });
