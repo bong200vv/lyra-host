@@ -46,6 +46,8 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
   const activeWorkspaceIdRef = useRef(initialData.activeWorkspace.id);
   const billingWorkspaceIdRef = useRef(initialData.billing.workspace.id);
   const syncedInitialWorkspaceIdRef = useRef(initialData.activeWorkspace.id);
+  const switchingWorkspaceRef = useRef(false);
+  const workspaceSwitchSeqRef = useRef(0);
 
   const [activeWorkspace, setActiveWorkspace] = useState(
     initialData.activeWorkspace,
@@ -61,6 +63,16 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
   const [search, setSearch] = useState("");
   const [formatFilter, setFormatFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const filtersRef = useRef({
+    search,
+    format: formatFilter,
+    status: statusFilter,
+  });
+  filtersRef.current = {
+    search,
+    format: formatFilter,
+    status: statusFilter,
+  };
   const [loadingProjects, setLoadingProjects] = useState(false);
   const [switchingWorkspace, setSwitchingWorkspace] = useState(false);
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
@@ -188,7 +200,11 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
     }
     syncedInitialWorkspaceIdRef.current = initialData.activeWorkspace.id;
     if (initialData.activeWorkspace.id !== activeWorkspaceIdRef.current) {
+      workspaceSwitchSeqRef.current += 1;
+      switchingWorkspaceRef.current = false;
+      setSwitchingWorkspace(false);
       fetchAbortRef.current?.abort();
+      setLoadingProjects(false);
       activeWorkspaceIdRef.current = initialData.activeWorkspace.id;
       billingWorkspaceIdRef.current = initialData.billing.workspace.id;
       setActiveWorkspace(initialData.activeWorkspace);
@@ -204,10 +220,17 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       return;
     }
 
+    if (switchingWorkspaceRef.current) {
+      return;
+    }
+
     const timer = setTimeout(() => {
+      if (switchingWorkspaceRef.current) {
+        return;
+      }
       void fetchWorkspaceProjectsAndBilling(
         activeWorkspaceIdRef.current,
-        { search, format: formatFilter, status: statusFilter },
+        { ...filtersRef.current },
         false,
       );
     }, 200);
@@ -223,7 +246,11 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
   ]);
 
   async function handleWorkspaceChange(nextWorkspaceId: string) {
-    if (nextWorkspaceId === activeWorkspace.id || switchingWorkspace) {
+    if (
+      nextWorkspaceId === activeWorkspace.id ||
+      switchingWorkspace ||
+      switchingWorkspaceRef.current
+    ) {
       return;
     }
 
@@ -234,13 +261,35 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       return;
     }
 
+    const switchSeq = ++workspaceSwitchSeqRef.current;
+    const filtersBeforeSwitch = { ...filtersRef.current };
+    switchingWorkspaceRef.current = true;
+    fetchAbortRef.current?.abort();
+    setLoadingProjects(false);
     setSwitchingWorkspace(true);
     setNotice(null);
 
     try {
       const result = await setActiveWorkspaceAction(nextWorkspaceId);
+      if (switchSeq !== workspaceSwitchSeqRef.current) {
+        return;
+      }
+      switchingWorkspaceRef.current = false;
+
       if (!result.ok) {
         setNotice({ tone: "error", text: result.error });
+        const latestFilters = { ...filtersRef.current };
+        if (
+          latestFilters.search !== filtersBeforeSwitch.search ||
+          latestFilters.format !== filtersBeforeSwitch.format ||
+          latestFilters.status !== filtersBeforeSwitch.status
+        ) {
+          await fetchWorkspaceProjectsAndBilling(
+            activeWorkspaceIdRef.current,
+            latestFilters,
+            false,
+          );
+        }
         return;
       }
 
@@ -253,12 +302,36 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
 
       await fetchWorkspaceProjectsAndBilling(
         nextWorkspaceId,
-        { search, format: formatFilter, status: statusFilter },
+        { ...filtersRef.current },
         true,
       );
       router.refresh();
+    } catch {
+      if (switchSeq !== workspaceSwitchSeqRef.current) {
+        return;
+      }
+      switchingWorkspaceRef.current = false;
+      setNotice({
+        tone: "error",
+        text: "Network error while switching workspaces.",
+      });
+      const latestFilters = { ...filtersRef.current };
+      if (
+        latestFilters.search !== filtersBeforeSwitch.search ||
+        latestFilters.format !== filtersBeforeSwitch.format ||
+        latestFilters.status !== filtersBeforeSwitch.status
+      ) {
+        await fetchWorkspaceProjectsAndBilling(
+          activeWorkspaceIdRef.current,
+          latestFilters,
+          false,
+        );
+      }
     } finally {
-      setSwitchingWorkspace(false);
+      if (switchSeq === workspaceSwitchSeqRef.current) {
+        switchingWorkspaceRef.current = false;
+        setSwitchingWorkspace(false);
+      }
     }
   }
 
@@ -302,8 +375,8 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         text: `Duplicated showcase as "${data.project.title}".`,
       });
       await fetchWorkspaceProjectsAndBilling(
-        activeWorkspace.id,
-        { search, format: formatFilter, status: statusFilter },
+        activeWorkspaceIdRef.current,
+        { ...filtersRef.current },
         true,
       );
     } catch {
@@ -681,8 +754,8 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
             role={activeWorkspace.role}
             onProjectMutated={() => {
               void fetchWorkspaceProjectsAndBilling(
-                activeWorkspace.id,
-                { search, format: formatFilter, status: statusFilter },
+                activeWorkspaceIdRef.current,
+                { ...filtersRef.current },
                 true,
               );
             }}

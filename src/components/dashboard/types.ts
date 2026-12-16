@@ -253,5 +253,26 @@ export function normalizeProjectOperationsTab(
   return "releases";
 }
 
+const PAID_ONLY_VISIBILITIES: ReadonlySet<Visibility> = new Set<Visibility>([
+  "private",
+  "password",
+  "email_gate",
+]);
+
+/**
+ * Reconciles a visibility selection against the active workspace plan's
+ * privateVisibility capability. Falls back to `"public"` whenever a paid-only
+ * visibility is selected on a plan that does not permit it.
+ */
+export function reconcileVisibilityForPlan(
+  visibility: Visibility,
+  allowPrivateVisibility: boolean,
+): Visibility {
+  if (!allowPrivateVisibility && PAID_ONLY_VISIBILITIES.has(visibility)) {
+    return "public";
+  }
+  return visibility;
+}
+
 export { firstSearchParam, type SearchParamValue };
 export type { WorkspaceMemberWithUser };

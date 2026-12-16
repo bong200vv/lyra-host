@@ -26,7 +26,11 @@ import type {
   Visibility,
   WorldPack,
 } from "@/lib/types";
-import { DASHBOARD_CONTROL_CLASSES, readApiError } from "./types";
+import {
+  DASHBOARD_CONTROL_CLASSES,
+  readApiError,
+  reconcileVisibilityForPlan,
+} from "./types";
 import { useDialogFocusTrap } from "./useDialogFocusTrap";
 
 export interface NewShowcaseModalProps {
@@ -75,12 +79,37 @@ export function NewShowcaseModal({
     },
   });
 
+  const prevWorkspaceIdRef = useRef(workspaceId);
+
   useEffect(() => {
     if (open) {
       setErrorMessage(null);
       setQuotaReached(false);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (prevWorkspaceIdRef.current !== workspaceId) {
+      prevWorkspaceIdRef.current = workspaceId;
+      setVisibility("public");
+      setAccessPassword("");
+      return;
+    }
+
+    const reconciled = reconcileVisibilityForPlan(
+      visibility,
+      planConfig.privateVisibility,
+    );
+    if (reconciled !== visibility) {
+      setVisibility(reconciled);
+      setAccessPassword("");
+    }
+  }, [workspaceId, planConfig.privateVisibility, visibility]);
+
+  const effectiveVisibility = reconcileVisibilityForPlan(
+    visibility,
+    planConfig.privateVisibility,
+  );
 
   const selectedPackMeta =
     WORLD_PACK_CATALOG.find((item) => item.id === worldPack) ??
@@ -115,7 +144,10 @@ export function NewShowcaseModal({
       return;
     }
 
-    if (visibility === "password" && accessPassword.trim().length < 4) {
+    if (
+      effectiveVisibility === "password" &&
+      accessPassword.trim().length < 4
+    ) {
       setErrorMessage(
         "Enter an access password of at least 4 characters for password-protected visibility.",
       );
@@ -134,12 +166,12 @@ export function NewShowcaseModal({
         coverWorldPack: worldPack,
         coverAccent: selectedPackMeta?.defaultAccent ?? "#c50516",
         tagline: tagline.trim(),
-        visibility,
+        visibility: effectiveVisibility,
       };
       if (slug.trim()) {
         payload.slug = slug.trim().toLowerCase();
       }
-      if (visibility === "password") {
+      if (effectiveVisibility === "password") {
         payload.accessPassword = accessPassword;
       }
 
@@ -339,7 +371,7 @@ export function NewShowcaseModal({
             </label>
             <select
               id="new-showcase-visibility"
-              value={visibility}
+              value={effectiveVisibility}
               onChange={(event) =>
                 setVisibility(event.target.value as Visibility)
               }
@@ -358,7 +390,7 @@ export function NewShowcaseModal({
             </select>
           </div>
 
-          {visibility === "password" ? (
+          {effectiveVisibility === "password" ? (
             <Input
               label="Access password"
               type="password"

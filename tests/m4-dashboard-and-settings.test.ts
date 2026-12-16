@@ -28,6 +28,7 @@ import {
   firstSearchParam,
   normalizeProjectOperationsTab,
   normalizeSettingsTab,
+  reconcileVisibilityForPlan,
 } from "@/components/dashboard/types";
 import { getDb } from "@/db";
 import { sessions } from "@/db/schema";
@@ -509,5 +510,21 @@ describe("M4 Creator Dashboard, Settings Actions & Team RBAC (F05-UI & F20)", ()
       "ws_seed_studio_takahashi",
     );
     expect(firstSearchParam([])).toBe("");
+  });
+
+  it("reconciles paid-only visibilities back to public on plans without privateVisibility (R2 regression)", () => {
+    // Free plan (allowPrivateVisibility = false)
+    expect(reconcileVisibilityForPlan("public", false)).toBe("public");
+    expect(reconcileVisibilityForPlan("unlisted", false)).toBe("unlisted");
+    expect(reconcileVisibilityForPlan("private", false)).toBe("public");
+    expect(reconcileVisibilityForPlan("password", false)).toBe("public");
+    expect(reconcileVisibilityForPlan("email_gate", false)).toBe("public");
+
+    // Paid plans (Creator / Studio / Enterprise: allowPrivateVisibility = true)
+    expect(reconcileVisibilityForPlan("public", true)).toBe("public");
+    expect(reconcileVisibilityForPlan("unlisted", true)).toBe("unlisted");
+    expect(reconcileVisibilityForPlan("private", true)).toBe("private");
+    expect(reconcileVisibilityForPlan("password", true)).toBe("password");
+    expect(reconcileVisibilityForPlan("email_gate", true)).toBe("email_gate");
   });
 });
