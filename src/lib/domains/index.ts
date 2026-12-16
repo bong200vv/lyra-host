@@ -2,3 +2,4 @@
 export * from "./validation";
 export * from "./dns";
 export * from "./verifier";
+export * from "./service";

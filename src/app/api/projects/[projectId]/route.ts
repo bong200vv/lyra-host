@@ -20,7 +20,12 @@ import {
 } from "@/lib/auth";
 import { getPlanConfig } from "@/lib/plans";
 import { emitPublishWebhookEvent } from "@/lib/publishing/webhook-bridge";
-import { PROJECT_FORMATS, VISIBILITIES, WORLD_PACKS } from "@/lib/types";
+import {
+  PROJECT_FORMATS,
+  PROJECT_STATUSES,
+  VISIBILITIES,
+  WORLD_PACKS,
+} from "@/lib/types";
 import {
   assertVisibilityAllowedForPlan,
   finalizeSlugInTx,
@@ -54,6 +59,7 @@ const updateProjectSchema = z.object({
   coverWorldPack: z.enum(WORLD_PACKS).optional(),
   coverAccent: hexColorSchema.optional(),
   visibility: z.enum(VISIBILITIES).optional(),
+  status: z.enum(PROJECT_STATUSES).optional(),
   accessPassword: z.string().max(128).nullable().optional(),
   allowEmbed: z.boolean().optional(),
   allowFork: z.boolean().optional(),
@@ -211,6 +217,21 @@ export async function PATCH(
           assertVisibilityAllowedForPlan(freshWorkspace.plan, parsed.visibility);
         }
 
+        const nextStatus = parsed.status ?? current.status;
+        if (
+          parsed.status !== undefined &&
+          (nextStatus === "published" || nextStatus === "paused") &&
+          !current.activeReleaseId
+        ) {
+          throw new AuthError(
+            nextStatus === "published"
+              ? "Publish at least one release before setting project status to published."
+              : "Publish at least one release before pausing this showcase.",
+            400,
+            "NO_ACTIVE_RELEASE",
+          );
+        }
+
         const resolvedSlug =
           explicitSlug !== undefined
             ? finalizeSlugInTx(tx, {
@@ -237,6 +258,7 @@ export async function PATCH(
             coverWorldPack: parsed.coverWorldPack ?? current.coverWorldPack,
             coverAccent: parsed.coverAccent ?? current.coverAccent,
             visibility: nextVisibility,
+            status: nextStatus,
             accessPasswordHash: nextPasswordHash,
             allowEmbed:
               parsed.allowEmbed !== undefined

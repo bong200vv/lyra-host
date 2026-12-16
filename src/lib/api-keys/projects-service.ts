@@ -87,6 +87,7 @@ export const v1UpdateProjectSchema = z.object({
   coverWorldPack: z.enum(WORLD_PACKS).optional(),
   coverAccent: hexColorSchema.optional(),
   visibility: z.enum(VISIBILITIES).optional(),
+  status: z.enum(PROJECT_STATUSES).optional(),
   accessPassword: z.string().max(128).nullable().optional(),
   allowEmbed: z.boolean().optional(),
   allowFork: z.boolean().optional(),
@@ -468,6 +469,21 @@ export async function updateWorkspaceProject(params: {
         assertVisibilityAllowedForPlan(freshWorkspace.plan, input.visibility);
       }
 
+      const nextStatus = input.status ?? current.status;
+      if (
+        input.status !== undefined &&
+        (nextStatus === "published" || nextStatus === "paused") &&
+        !current.activeReleaseId
+      ) {
+        throw new AuthError(
+          nextStatus === "published"
+            ? "Publish at least one release before setting project status to published."
+            : "Publish at least one release before pausing this showcase.",
+          400,
+          "NO_ACTIVE_RELEASE",
+        );
+      }
+
       const resolvedSlug =
         explicitSlug !== undefined
           ? finalizeSlugInTx(tx, {
@@ -494,6 +510,7 @@ export async function updateWorkspaceProject(params: {
           coverWorldPack: input.coverWorldPack ?? current.coverWorldPack,
           coverAccent: input.coverAccent ?? current.coverAccent,
           visibility: nextVisibility,
+          status: nextStatus,
           accessPasswordHash: nextPasswordHash,
           allowEmbed:
             input.allowEmbed !== undefined

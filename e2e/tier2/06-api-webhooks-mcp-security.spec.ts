@@ -188,7 +188,7 @@ test.describe("Tier 2.6 — Webhook SSRF, API Keys, Scopes, Rate-Limit 429, MCP 
       // Invalid raw JSON -> -32700
       const parseErrRes = await api.post("/api/mcp", {
         headers: { "Content-Type": "application/json" },
-        data: "{not valid json",
+        data: Buffer.from("{not valid json", "utf8"),
       });
       expect([200, 400]).toContain(parseErrRes.status());
       const parseErrBody = (await parseErrRes.json()) as {

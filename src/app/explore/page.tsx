@@ -3,10 +3,7 @@ import { ExploreGalleryClient } from "@/components/marketing/ExploreGalleryClien
 import { MarketingFooter } from "@/components/marketing/MarketingFooter";
 import { MarketingHeader } from "@/components/marketing/MarketingHeader";
 import {
-  normalizeExploreFormat,
-  normalizeExploreQuery,
-  normalizeExploreSort,
-  queryPublicShowcases,
+  loadExploreGalleryData,
   type SearchParamValue,
 } from "@/components/marketing/showcase-queries";
 import { getCurrentSession } from "@/lib/auth/session";
@@ -33,9 +30,13 @@ interface ExplorePageProps {
 
 export default async function ExplorePage({ searchParams }: ExplorePageProps) {
   const params = await searchParams;
-  const initialQuery = normalizeExploreQuery(params.q);
-  const initialFormat = normalizeExploreFormat(params.format);
-  const initialSort = normalizeExploreSort(params.sort);
+  const {
+    initialQuery,
+    initialFormat,
+    initialSort,
+    initialShowcases,
+    initialHasFullCatalog,
+  } = loadExploreGalleryData(params);
 
   let session = null;
   try {
@@ -43,11 +44,6 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
   } catch {
     session = null;
   }
-
-  const allPublicShowcases = queryPublicShowcases({
-    sort: "popular",
-    limit: 200,
-  });
 
   return (
     <div className="flex min-h-screen flex-col overflow-x-clip bg-stage-ground text-stage-ink">
@@ -68,7 +64,8 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
         </div>
 
         <ExploreGalleryClient
-          allShowcases={allPublicShowcases}
+          initialShowcases={initialShowcases}
+          initialHasFullCatalog={initialHasFullCatalog}
           initialQuery={initialQuery}
           initialFormat={initialFormat}
           initialSort={initialSort}

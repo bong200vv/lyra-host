@@ -47,7 +47,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
       </label>
 
       {prefix ? (
-        <div className="flex w-full items-center gap-2">
+        <div className="flex w-full min-w-0 items-center gap-2">
           <span className="shrink-0 font-mono text-sm text-ink-secondary">
             {prefix}
           </span>
@@ -58,7 +58,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
             aria-invalid={error ? true : undefined}
             aria-describedby={describedBy || undefined}
             className={[
-              "min-h-11 w-full rounded-md border bg-paper-elevated px-3 py-2.5 text-base text-ink-primary",
+              "min-h-11 min-w-0 flex-1 rounded-md border bg-paper-elevated px-3 py-2.5 text-base text-ink-primary",
               "placeholder:text-ink-muted",
               "focus:border-aizome focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome",
               "disabled:cursor-not-allowed disabled:bg-paper-subtle disabled:opacity-60",

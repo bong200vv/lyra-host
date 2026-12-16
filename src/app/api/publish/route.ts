@@ -107,6 +107,17 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const session = await requireAuth(req);
+    const rawContentType = req.headers.get("content-type");
+    if (rawContentType !== null && rawContentType.trim().length > 0) {
+      const baseMime = rawContentType.split(";")[0]?.trim().toLowerCase() ?? "";
+      if (baseMime !== "application/json" && !baseMime.endsWith("+json")) {
+        throw new AuthError(
+          `Unsupported Content-Type "${baseMime || "unknown"}". Expected application/json.`,
+          415,
+          "UNSUPPORTED_MEDIA_TYPE",
+        );
+      }
+    }
     const rawBody = await parseJsonBody<unknown>(req);
     const parsed = publishBodySchema.parse(rawBody);
 

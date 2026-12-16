@@ -396,6 +396,46 @@ export function queryPublicShowcases(options?: {
   return filtered;
 }
 
+export interface ExploreGalleryPageData {
+  initialQuery: string;
+  initialFormat: string;
+  initialSort: ExploreSortOption;
+  initialShowcases: PublicShowcaseCardDto[];
+  initialHasFullCatalog: boolean;
+}
+
+/**
+ * Resolves normalized /explore search params and queries ONLY matching public
+ * showcases server-side so non-matching titles are never serialized into RSC payloads.
+ */
+export function loadExploreGalleryData(params: {
+  q?: SearchParamValue;
+  format?: SearchParamValue;
+  sort?: SearchParamValue;
+}): ExploreGalleryPageData {
+  const initialQuery = normalizeExploreQuery(params.q);
+  const initialFormat = normalizeExploreFormat(params.format);
+  const initialSort = normalizeExploreSort(params.sort);
+
+  const initialShowcases = queryPublicShowcases({
+    q: initialQuery,
+    format: initialFormat,
+    sort: initialSort,
+    limit: 200,
+  });
+
+  const initialHasFullCatalog =
+    initialQuery.length === 0 && initialFormat === "all";
+
+  return {
+    initialQuery,
+    initialFormat,
+    initialSort,
+    initialShowcases,
+    initialHasFullCatalog,
+  };
+}
+
 /**
  * Looks up a creator profile by case-insensitive handle (strips optional leading @).
  * Returns null for invalid, reserved, or unknown handles so callers invoke notFound().

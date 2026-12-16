@@ -230,6 +230,7 @@ function buildOpenApiDocument() {
             coverWorldPack: { type: "string", enum: [...WORLD_PACKS] },
             coverAccent: { type: "string" },
             visibility: { type: "string", enum: [...VISIBILITIES] },
+            status: { type: "string", enum: [...PROJECT_STATUSES] },
             accessPassword: { type: ["string", "null"] },
             allowEmbed: { type: "boolean" },
             allowFork: { type: "boolean" },
@@ -734,6 +735,88 @@ function buildOpenApiDocument() {
             },
             "422": {
               description: "Target release is already live or lacks a valid immutable snapshot",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/ErrorResponse" },
+                },
+              },
+            },
+            ...commonErrors,
+          },
+        },
+      },
+      "/api/v1/domains": {
+        get: {
+          tags: ["Domains"],
+          operationId: "listDomains",
+          summary: "List custom domains for a workspace or specific project",
+          security,
+          parameters: [
+            { name: "projectId", in: "query", schema: { type: "string" } },
+            { name: "workspaceId", in: "query", schema: { type: "string" } },
+          ],
+          responses: {
+            "200": {
+              description: "Custom domains and plan entitlement",
+              headers: rlHeaders,
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["domains", "plan", "customDomainsEnabled"],
+                    properties: {
+                      projectId: { type: "string" },
+                      workspaceId: { type: "string" },
+                      domains: { type: "array", items: { $ref: "#/components/schemas/CustomDomain" } },
+                      plan: { type: "string" },
+                      customDomainsEnabled: { type: "boolean" },
+                    },
+                  },
+                },
+              },
+            },
+            ...commonErrors,
+          },
+        },
+        post: {
+          tags: ["Domains"],
+          operationId: "createDomain",
+          summary: "Attach a custom domain to a project by projectId (Creator+ plan)",
+          security,
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["projectId", "hostname"],
+                  properties: {
+                    projectId: { type: "string", example: "prj_example_123" },
+                    hostname: { type: "string", example: "showcase.studio.example.com" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "201": {
+              description: "Custom domain created with DNS instructions",
+              headers: rlHeaders,
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["domain", "dnsInstructions"],
+                    properties: {
+                      domain: { $ref: "#/components/schemas/CustomDomain" },
+                      dnsInstructions: { type: "object", additionalProperties: true },
+                    },
+                  },
+                },
+              },
+            },
+            "409": {
+              description: "Hostname is already connected",
               content: {
                 "application/json": {
                   schema: { $ref: "#/components/schemas/ErrorResponse" },

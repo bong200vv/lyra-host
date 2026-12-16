@@ -148,20 +148,33 @@ export async function evaluateProjectAccess(
   const { viewerUserId, isWorkspaceMember, memberRole } =
     await resolveViewerMembership(project.workspaceId, req);
 
-  if (project.status === "paused") {
+  if (
+    !project.activeReleaseId ||
+    (project.status !== "published" && project.status !== "paused")
+  ) {
     return {
       allowed: false,
-      reason: "paused",
+      reason: "draft",
       viewerUserId,
       isWorkspaceMember,
       memberRole,
     };
   }
 
-  if (project.status !== "published" || !project.activeReleaseId) {
+  if (project.visibility === "private" && !isWorkspaceMember) {
     return {
       allowed: false,
-      reason: "draft",
+      reason: viewerUserId ? "private_forbidden" : "private_requires_auth",
+      viewerUserId,
+      isWorkspaceMember,
+      memberRole,
+    };
+  }
+
+  if (project.status === "paused") {
+    return {
+      allowed: false,
+      reason: "paused",
       viewerUserId,
       isWorkspaceMember,
       memberRole,
@@ -297,15 +310,10 @@ export async function resolveHostedAccessBySlug(
 
   const { project, workspace } = row;
 
-  if (project.status === "paused") {
-    return {
-      kind: "paused",
-      reason: "project_paused",
-      slug: project.slug,
-    };
-  }
-
-  if (project.status !== "published" || !project.activeReleaseId) {
+  if (
+    !project.activeReleaseId ||
+    (project.status !== "published" && project.status !== "paused")
+  ) {
     return { kind: "not_found" };
   }
 
@@ -324,6 +332,21 @@ export async function resolveHostedAccessBySlug(
     return { kind: "not_found" };
   }
 
+  const { viewerUserId, isWorkspaceMember, memberRole } =
+    await resolveViewerMembership(project.workspaceId, options.req);
+
+  if (project.visibility === "private" && !isWorkspaceMember) {
+    return { kind: "forbidden_private", slug: project.slug };
+  }
+
+  if (project.status === "paused") {
+    return {
+      kind: "paused",
+      reason: "project_paused",
+      slug: project.slug,
+    };
+  }
+
   if (
     !hasMonthlyVisitsQuota(workspace.plan, workspace.monthlyVisitsUsed).allowed
   ) {
@@ -332,13 +355,6 @@ export async function resolveHostedAccessBySlug(
       reason: "quota_exceeded",
       slug: project.slug,
     };
-  }
-
-  const { viewerUserId, isWorkspaceMember, memberRole } =
-    await resolveViewerMembership(project.workspaceId, options.req);
-
-  if (project.visibility === "private" && !isWorkspaceMember) {
-    return { kind: "forbidden_private", slug: project.slug };
   }
 
   if (options.mode === "embed" && project.allowEmbed !== 1) {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { RotateCcw, Search } from "lucide-react";
 import { ShowcaseCard } from "./ShowcaseCard";
 import {
@@ -14,7 +14,8 @@ import {
 } from "./showcase-types";
 
 export interface ExploreGalleryClientProps {
-  allShowcases: PublicShowcaseCardDto[];
+  initialShowcases: PublicShowcaseCardDto[];
+  initialHasFullCatalog: boolean;
   initialQuery: string;
   initialFormat: string;
   initialSort: ExploreSortOption;
@@ -60,12 +61,14 @@ function buildExploreUrl(
 }
 
 export function ExploreGalleryClient({
-  allShowcases,
+  initialShowcases,
+  initialHasFullCatalog,
   initialQuery,
   initialFormat,
   initialSort,
   isAuthenticated,
 }: ExploreGalleryClientProps) {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const urlQuery = normalizeExploreQuery(
     searchParams ? (searchParams.get("q") ?? undefined) : initialQuery,
@@ -77,13 +80,36 @@ export function ExploreGalleryClient({
     searchParams ? (searchParams.get("sort") ?? undefined) : initialSort,
   );
 
+  const [catalog, setCatalog] =
+    useState<PublicShowcaseCardDto[]>(initialShowcases);
+  const [hasFullCatalog, setHasFullCatalog] = useState<boolean>(
+    initialHasFullCatalog,
+  );
   const [query, setQuery] = useState(urlQuery);
   const [format, setFormat] = useState(urlFormat);
   const [sort, setSort] = useState<ExploreSortOption>(urlSort);
   const queryRef = useRef(query);
   queryRef.current = query;
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    setCatalog(initialShowcases);
+    setHasFullCatalog(initialHasFullCatalog);
+  }, [initialShowcases, initialHasFullCatalog]);
+
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current !== null) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (debounceTimerRef.current !== null) {
+      return;
+    }
     if (
       typeof window !== "undefined" &&
       window.location.pathname === "/explore"
@@ -116,12 +142,12 @@ export function ExploreGalleryClient({
 
   const visibleShowcases = useMemo(
     () =>
-      filterAndSortPublicShowcases(allShowcases, {
+      filterAndSortPublicShowcases(catalog, {
         q: query,
         format,
         sort,
       }),
-    [allShowcases, query, format, sort],
+    [catalog, query, format, sort],
   );
 
   const currentUrl = buildExploreUrl(query, format, sort);
@@ -134,6 +160,7 @@ export function ExploreGalleryClient({
     nextQuery: string,
     nextFormat: string,
     nextSort: ExploreSortOption,
+    immediate = false,
   ) {
     if (
       typeof window === "undefined" ||
@@ -143,21 +170,41 @@ export function ExploreGalleryClient({
     }
     const nextUrl = buildExploreUrl(nextQuery, nextFormat, nextSort);
     const currentFull = `${window.location.pathname}${window.location.search}`;
-    if (currentFull !== nextUrl) {
-      window.history.replaceState(null, "", nextUrl);
+    if (currentFull === nextUrl) {
+      return;
     }
+
+    if (hasFullCatalog) {
+      window.history.replaceState(null, "", nextUrl);
+      return;
+    }
+
+    if (debounceTimerRef.current !== null) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+
+    if (immediate) {
+      router.replace(nextUrl, { scroll: false });
+      return;
+    }
+
+    debounceTimerRef.current = setTimeout(() => {
+      debounceTimerRef.current = null;
+      router.replace(nextUrl, { scroll: false });
+    }, 150);
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    syncUrl(query, format, sort);
+    syncUrl(query, format, sort, true);
   }
 
   function handleReset() {
     setQuery("");
     setFormat("all");
     setSort("popular");
-    syncUrl("", "all", "popular");
+    syncUrl("", "all", "popular", true);
   }
 
   const controlClass =
@@ -192,7 +239,7 @@ export function ExploreGalleryClient({
               onChange={(event) => {
                 const next = event.target.value;
                 setQuery(next);
-                syncUrl(next, format, sort);
+                syncUrl(next, format, sort, false);
               }}
               placeholder="Title, genre, tag, or @creator..."
               maxLength={100}
@@ -215,7 +262,7 @@ export function ExploreGalleryClient({
             onChange={(event) => {
               const next = normalizeExploreFormat(event.target.value);
               setFormat(next);
-              syncUrl(query, next, sort);
+              syncUrl(query, next, sort, true);
             }}
             className={controlClass}
           >
@@ -241,7 +288,7 @@ export function ExploreGalleryClient({
             onChange={(event) => {
               const next = normalizeExploreSort(event.target.value);
               setSort(next);
-              syncUrl(query, format, next);
+              syncUrl(query, format, next, true);
             }}
             className={controlClass}
           >

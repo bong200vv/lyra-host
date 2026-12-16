@@ -460,7 +460,7 @@ export function HostedViewer({ data }: HostedViewerProps) {
                 {snapshot.project.tags.map((tag) => (
                   <li
                     key={tag}
-                    className="rounded-sm border border-stage-border bg-stage-surface px-2.5 py-1 text-xs font-medium text-stage-muted"
+                    className="max-w-full break-words [overflow-wrap:anywhere] rounded-sm border border-stage-border bg-stage-surface px-2.5 py-1 text-xs font-medium text-stage-muted"
                   >
                     #{tag}
                   </li>
