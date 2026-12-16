@@ -374,10 +374,10 @@ ffmpeg -i input_alpha.mov -an -c:v libvpx-vp9 -pix_fmt yuva420p -b:v 0 -crf 22 \
 
 ## 10. Checklist Theo Dõi Tiến Độ Gen Tài Nguyên
 
-- [ ] **Wave 1 (P0 — Làm đẹp toàn web ngay lập tức):**
-  - [ ] 6 ảnh `dusk/day/night` chủ đạo của 6 World Packs (`kyoto_shrine/dusk`, `shibuya_rain/night`, `skyship_observatory/day`, `sakura_rail/dusk`, `astral_library/night`, `coastal_hilltown/day`) + 6 video loop 4K
-  - [ ] 18 ảnh + 18 video các khung giờ còn lại của 6 World Packs (hoàn tất đủ 24/24)
-  - [ ] 6 Poster Key Visual bìa cho 6 dự án mẫu (`media/covers/*.{webp,mp4}`)
+- [x] **Wave 1 (P0 — Làm đẹp toàn web ngay lập tức):**
+  - [x] 6 ảnh `dusk/day/night` chủ đạo của 6 World Packs (`kyoto_shrine/dusk`, `shibuya_rain/night`, `skyship_observatory/day`, `sakura_rail/dusk`, `astral_library/night`, `coastal_hilltown/day`) + 6 video loop 4K
+  - [x] 18 ảnh + 18 video các khung giờ còn lại của 6 World Packs (hoàn tất đủ 24/24)
+  - [x] 6 Poster Key Visual bìa cho 6 dự án mẫu (`media/covers/*.{webp,mp4}`)
 - [ ] **Wave 2 (P0 — Nhân vật & 21 Cảnh phim độc bản):**
   - [ ] 15 Avatar Codex 1:1 (`media/characters/*/avatar.webp`)
   - [ ] 21 Sprite tách nền cảm xúc chính (đủ chạy sống toàn bộ 21 cảnh) → mở rộng đủ **75 Sprite** (15 nhân vật × 5 cảm xúc)
