@@ -1,0 +1,227 @@
+import type { BillingSummaryPayload } from "@/app/api/billing/service";
+import type { ProjectDto } from "@/app/api/projects/_helpers";
+import type { BadgeTone } from "@/components/ui/Badge";
+import type { ProjectAnalyticsSummary } from "@/lib/analytics/service";
+import type { CustomDomainDto } from "@/lib/domains/verifier";
+import type { ReleaseSummaryDto } from "@/lib/publishing/engine";
+import {
+  WORKSPACE_ROLE_RANK,
+  type AvatarPalette,
+  type DeployLogLevel,
+  type PlanConfig,
+  type PlanId,
+  type Visibility,
+  type WorkspaceMemberWithUser,
+  type WorkspaceRole,
+  type WorkspaceSummary,
+} from "@/lib/types";
+
+export interface DashboardProjectItem extends ProjectDto {
+  sceneCount: number;
+  characterCount: number;
+  releaseCount: number;
+}
+
+export interface WorkspaceWithCounts extends WorkspaceSummary {
+  memberCount: number;
+  projectCount: number;
+  planLimits: PlanConfig;
+}
+
+export interface DashboardInitialData {
+  currentUser: {
+    id: string;
+    email: string;
+    displayName: string;
+    handle: string;
+    bio: string;
+    avatarPalette: string;
+  };
+  workspaces: WorkspaceSummary[];
+  activeWorkspace: WorkspaceSummary;
+  billing: BillingSummaryPayload;
+  projects: DashboardProjectItem[];
+  projectCount: number;
+  hostBaseDomain: string;
+}
+
+export interface DeployLogDto {
+  id: string;
+  releaseId: string;
+  projectId: string;
+  level: DeployLogLevel;
+  step: string;
+  message: string;
+  createdAt: string;
+}
+
+export interface PublishPanelData {
+  project: {
+    id: string;
+    slug: string;
+    title: string;
+    status: ProjectDto["status"];
+    visibility: Visibility;
+    activeReleaseId: string | null;
+    liveUrl: string;
+    subdomainUrl: string;
+    embedUrl: string;
+  };
+  activeRelease: ReleaseSummaryDto | null;
+  releases: ReleaseSummaryDto[];
+  logs: DeployLogDto[];
+  storage: {
+    driver: string;
+    usedBytes: number;
+    limitBytes: number;
+  };
+  role: WorkspaceRole;
+}
+
+export interface LeadCaptureDto {
+  id: string;
+  projectId: string;
+  email: string;
+  note: string;
+  createdAt: string;
+}
+
+export interface LeadsResponseDto {
+  projectId: string;
+  slug: string;
+  total: number;
+  leads: LeadCaptureDto[];
+}
+
+export interface DomainsResponseDto {
+  domains: CustomDomainDto[];
+  plan: PlanId;
+  customDomainsEnabled: boolean;
+}
+
+export type AnalyticsSummaryDto = ProjectAnalyticsSummary;
+
+export interface ApiErrorInfo {
+  message: string;
+  code: string | null;
+  status: number;
+}
+
+export function canEditWorkspace(role: WorkspaceRole): boolean {
+  return WORKSPACE_ROLE_RANK[role] >= WORKSPACE_ROLE_RANK.editor;
+}
+
+export function canAdminWorkspace(role: WorkspaceRole): boolean {
+  return WORKSPACE_ROLE_RANK[role] >= WORKSPACE_ROLE_RANK.admin;
+}
+
+export function isOwnerRole(role: WorkspaceRole): boolean {
+  return role === "owner";
+}
+
+/**
+ * Matches DELETE /api/projects/[projectId] exact RBAC rule:
+ * requires editor+ AND (admin+ OR authorId === currentUserId).
+ */
+export function canDeleteProject(
+  role: WorkspaceRole,
+  authorId: string,
+  currentUserId: string,
+): boolean {
+  if (!canEditWorkspace(role)) {
+    return false;
+  }
+  return canAdminWorkspace(role) || authorId === currentUserId;
+}
+
+export const AVATAR_PALETTE_STYLE: Readonly<
+  Record<AvatarPalette, { label: string; swatchClass: string }>
+> = {
+  vermilion: {
+    label: "Vermilion",
+    swatchClass: "bg-vermilion text-paper-elevated",
+  },
+  aizome: {
+    label: "Aizome",
+    swatchClass: "bg-aizome text-paper-elevated",
+  },
+  jade: {
+    label: "Jade",
+    swatchClass: "bg-status-success text-paper-elevated",
+  },
+  amber: {
+    label: "Amber",
+    swatchClass: "bg-status-warning text-paper-elevated",
+  },
+  slate: {
+    label: "Sumi Slate",
+    swatchClass: "bg-ink-primary text-paper-elevated",
+  },
+};
+
+export const VISIBILITY_BADGE_META: Readonly<
+  Record<Visibility, { label: string; tone: BadgeTone }>
+> = {
+  public: { label: "Public", tone: "aizome" },
+  unlisted: { label: "Unlisted", tone: "neutral" },
+  private: { label: "Private", tone: "warning" },
+  password: { label: "Password", tone: "warning" },
+  email_gate: { label: "Email gate", tone: "vermilion" },
+};
+
+export const ROLE_LABELS: Readonly<Record<WorkspaceRole, string>> = {
+  owner: "Owner",
+  admin: "Admin",
+  editor: "Editor",
+  viewer: "Viewer",
+};
+
+export const DASHBOARD_CONTROL_CLASSES = [
+  "min-h-11 w-full min-w-0 rounded-md border border-line-strong bg-paper-elevated px-3 py-2.5 text-base text-ink-primary",
+  "placeholder:text-ink-muted",
+  "focus:border-aizome focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome",
+  "disabled:cursor-not-allowed disabled:bg-paper-subtle disabled:opacity-60",
+].join(" ");
+
+export async function readApiError(
+  res: Response,
+  fallback: string,
+): Promise<ApiErrorInfo> {
+  try {
+    const body = (await res.json()) as { error?: unknown; code?: unknown };
+    return {
+      message:
+        typeof body?.error === "string" && body.error.trim().length > 0
+          ? body.error
+          : fallback,
+      code: typeof body?.code === "string" ? body.code : null,
+      status: res.status,
+    };
+  } catch {
+    return {
+      message: fallback,
+      code: null,
+      status: res.status,
+    };
+  }
+}
+
+export function formatUtcTimestamp(iso: string | null | undefined): string {
+  if (!iso) {
+    return "Never";
+  }
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) {
+    return iso;
+  }
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "UTC",
+  }).format(new Date(ts));
+}
+
+export type { WorkspaceMemberWithUser };

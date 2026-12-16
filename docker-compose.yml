@@ -1,0 +1,56 @@
+services:
+  lyra:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: lyra-host:latest
+    container_name: lyra-host
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+      APP_URL: "${APP_URL:-http://localhost:3000}"
+      NEXT_PUBLIC_APP_URL: "${NEXT_PUBLIC_APP_URL:-http://localhost:3000}"
+      HOST_BASE_DOMAIN: "${HOST_BASE_DOMAIN:-lyra.host}"
+      NEXT_PUBLIC_HOST_BASE_DOMAIN: "${NEXT_PUBLIC_HOST_BASE_DOMAIN:-lyra.host}"
+      DATABASE_URL: "/app/data/lyra.db"
+      SESSION_SECRET: "${SESSION_SECRET:-lyra-local-docker-session-secret-change-in-production}"
+      SESSION_COOKIE_NAME: "${SESSION_COOKIE_NAME:-lyra_session}"
+      STORAGE_DRIVER: "${STORAGE_DRIVER:-local}"
+      LOCAL_STORAGE_DIR: "/app/data/storage"
+      S3_ENDPOINT: "${S3_ENDPOINT:-}"
+      S3_BUCKET: "${S3_BUCKET:-}"
+      S3_REGION: "${S3_REGION:-auto}"
+      S3_ACCESS_KEY_ID: "${S3_ACCESS_KEY_ID:-}"
+      S3_SECRET_ACCESS_KEY: "${S3_SECRET_ACCESS_KEY:-}"
+      S3_PUBLIC_BASE_URL: "${S3_PUBLIC_BASE_URL:-}"
+      AWS_REGION: "${AWS_REGION:-us-east-1}"
+      AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID:-}"
+      AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY:-}"
+      BEDROCK_MODEL_ID: "${BEDROCK_MODEL_ID:-anthropic.claude-3-5-sonnet-20241022-v2:0}"
+      BYOK_API_URL: "${BYOK_API_URL:-}"
+      BYOK_API_KEY: "${BYOK_API_KEY:-}"
+      BYOK_MODEL: "${BYOK_MODEL:-}"
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: "${NEXT_PUBLIC_TURNSTILE_SITE_KEY:-}"
+      TURNSTILE_SECRET_KEY: "${TURNSTILE_SECRET_KEY:-}"
+      COMPANY_LEGAL_NAME: "${COMPANY_LEGAL_NAME:-}"
+    volumes:
+      - lyra_data:/app/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  lyra_data:

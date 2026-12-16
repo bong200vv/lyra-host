@@ -1,0 +1,462 @@
+import { eq } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST as loginPOST } from "@/app/api/auth/login/route";
+import { GET as meGET, PATCH as mePATCH } from "@/app/api/auth/me/route";
+import { POST as signupPOST } from "@/app/api/auth/signup/route";
+import { PATCH as billingPATCH } from "@/app/api/billing/route";
+import {
+  DELETE as deleteProjectDELETE,
+  PATCH as patchProjectPATCH,
+} from "@/app/api/projects/[projectId]/route";
+import {
+  GET as listProjectsGET,
+  POST as createProjectPOST,
+} from "@/app/api/projects/route";
+import {
+  GET as membersGET,
+  POST as membersPOST,
+} from "@/app/api/workspaces/[id]/members/route";
+import {
+  DELETE as memberDELETE,
+  PATCH as memberPATCH,
+} from "@/app/api/workspaces/[id]/members/[memberId]/route";
+import { POST as createWorkspacePOST } from "@/app/api/workspaces/route";
+import {
+  canAdminWorkspace,
+  canDeleteProject,
+  canEditWorkspace,
+} from "@/components/dashboard/types";
+import { getDb } from "@/db";
+import { sessions } from "@/db/schema";
+import {
+  createIsolatedTestDb,
+  extractCookieHeader,
+  makeJsonRequest,
+  type IsolatedTestDb,
+} from "./helpers/test-db";
+
+const mockedCookieMap = new Map<string, string>();
+const mockedCookieSetCalls: Array<{
+  name: string;
+  value: string;
+  options: Record<string, unknown>;
+}> = [];
+
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) => {
+      const value = mockedCookieMap.get(name);
+      return value !== undefined ? { name, value } : undefined;
+    },
+    set: (name: string, value: string, options: Record<string, unknown> = {}) => {
+      mockedCookieMap.set(name, value);
+      mockedCookieSetCalls.push({ name, value, options });
+    },
+    delete: (name: string) => {
+      mockedCookieMap.delete(name);
+    },
+  }),
+}));
+
+import {
+  changePasswordAction,
+  setActiveWorkspaceAction,
+} from "@/app/settings/actions";
+
+function applyCookieHeaderToMock(cookieHeader: string) {
+  mockedCookieMap.clear();
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) {
+      continue;
+    }
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      mockedCookieMap.set(key, val);
+    }
+  }
+}
+
+describe("M4 Creator Dashboard, Settings Actions & Team RBAC (F05-UI & F20)", () => {
+  let isolated: IsolatedTestDb;
+
+  beforeEach(() => {
+    isolated = createIsolatedTestDb();
+    mockedCookieMap.clear();
+    mockedCookieSetCalls.length = 0;
+  });
+
+  afterEach(() => {
+    mockedCookieMap.clear();
+    mockedCookieSetCalls.length = 0;
+    isolated.cleanup();
+  });
+
+  it("matches exact RBAC helpers for project delete, edit, and admin boundaries", () => {
+    expect(canEditWorkspace("viewer")).toBe(false);
+    expect(canEditWorkspace("editor")).toBe(true);
+    expect(canAdminWorkspace("editor")).toBe(false);
+    expect(canAdminWorkspace("admin")).toBe(true);
+
+    // Viewer who authored a project still cannot delete it
+    expect(canDeleteProject("viewer", "u1", "u1")).toBe(false);
+    // Editor can delete own project, cannot delete teammate project
+    expect(canDeleteProject("editor", "u1", "u1")).toBe(true);
+    expect(canDeleteProject("editor", "u2", "u1")).toBe(false);
+    // Admin & Owner can delete any workspace project
+    expect(canDeleteProject("admin", "u2", "u1")).toBe(true);
+    expect(canDeleteProject("owner", "u2", "u1")).toBe(true);
+  });
+
+  it("supports profile editing via PATCH /api/auth/me and password rotation with other-session revocation", async () => {
+    const signupRes = await signupPOST(
+      makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
+        email: "settings-user@lyra.test",
+        password: "InitialPassword2026!",
+        displayName: "Initial Name",
+      }),
+    );
+    expect(signupRes.status).toBe(201);
+    const sessionOneCookie = extractCookieHeader(signupRes);
+    const { user } = (await signupRes.json()) as { user: { id: string } };
+
+    // Create a second login session on another device
+    const secondLoginRes = await loginPOST(
+      makeJsonRequest("http://localhost:3000/api/auth/login", "POST", {
+        email: "settings-user@lyra.test",
+        password: "InitialPassword2026!",
+      }),
+    );
+    expect(secondLoginRes.status).toBe(200);
+    const sessionTwoCookie = extractCookieHeader(secondLoginRes);
+
+    // Update profile fields
+    const patchRes = await mePATCH(
+      makeJsonRequest(
+        "http://localhost:3000/api/auth/me",
+        "PATCH",
+        {
+          displayName: "Sora Director",
+          handle: "sora-director",
+          bio: "Directing cel-shaded twilight rail stories.",
+          avatarPalette: "aizome",
+        },
+        sessionOneCookie,
+      ),
+    );
+    expect(patchRes.status).toBe(200);
+    const patched = (await patchRes.json()) as {
+      user: { displayName: string; handle: string; bio: string; avatarPalette: string };
+    };
+    expect(patched.user.displayName).toBe("Sora Director");
+    expect(patched.user.handle).toBe("sora-director");
+    expect(patched.user.bio).toBe("Directing cel-shaded twilight rail stories.");
+    expect(patched.user.avatarPalette).toBe("aizome");
+
+    // Rotate password using Session 1 via changePasswordAction
+    applyCookieHeaderToMock(sessionOneCookie);
+
+    const wrongCurr = await changePasswordAction({
+      currentPassword: "WrongPassword!",
+      newPassword: "RotatedPassword2026!",
+    });
+    expect(wrongCurr.ok).toBe(false);
+    if (!wrongCurr.ok) {
+      expect(wrongCurr.code).toBe("INVALID_CURRENT_PASSWORD");
+    }
+
+    const rotated = await changePasswordAction({
+      currentPassword: "InitialPassword2026!",
+      newPassword: "RotatedPassword2026!",
+    });
+    expect(rotated.ok).toBe(true);
+
+    // Session 2 must be revoked while Session 1 remains valid
+    const db = getDb();
+    const remainingSessions = db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.userId, user.id))
+      .all();
+    expect(remainingSessions).toHaveLength(1);
+
+    const meSessionTwo = await meGET(
+      makeJsonRequest(
+        "http://localhost:3000/api/auth/me",
+        "GET",
+        undefined,
+        sessionTwoCookie,
+      ),
+    );
+    expect(meSessionTwo.status).toBe(401);
+
+    const meSessionOne = await meGET(
+      makeJsonRequest(
+        "http://localhost:3000/api/auth/me",
+        "GET",
+        undefined,
+        sessionOneCookie,
+      ),
+    );
+    expect(meSessionOne.status).toBe(200);
+
+    // Old password rejected, new password accepted
+    const oldLogin = await loginPOST(
+      makeJsonRequest("http://localhost:3000/api/auth/login", "POST", {
+        email: "settings-user@lyra.test",
+        password: "InitialPassword2026!",
+      }),
+    );
+    expect(oldLogin.status).toBe(401);
+
+    const newLogin = await loginPOST(
+      makeJsonRequest("http://localhost:3000/api/auth/login", "POST", {
+        email: "settings-user@lyra.test",
+        password: "RotatedPassword2026!",
+      }),
+    );
+    expect(newLogin.status).toBe(200);
+  });
+
+  it("persists active workspace cookie via setActiveWorkspaceAction and isolates dashboard project flows", async () => {
+    const ownerRes = await signupPOST(
+      makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
+        email: "ws-switch@lyra.test",
+        password: "Password123!",
+        displayName: "Switch Creator",
+      }),
+    );
+    expect(ownerRes.status).toBe(201);
+    const cookie = extractCookieHeader(ownerRes);
+    const ownerData = (await ownerRes.json()) as {
+      workspace: { id: string };
+    };
+
+    const outsiderRes = await signupPOST(
+      makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
+        email: "ws-other@lyra.test",
+        password: "Password123!",
+        displayName: "Other Creator",
+      }),
+    );
+    expect(outsiderRes.status).toBe(201);
+    const outsiderData = (await outsiderRes.json()) as {
+      workspace: { id: string };
+    };
+
+    // Create second workspace for owner
+    const secondWsRes = await createWorkspacePOST(
+      makeJsonRequest(
+        "http://localhost:3000/api/workspaces",
+        "POST",
+        { name: "Secondary Anime Lab", slug: "secondary-anime-lab" },
+        cookie,
+      ),
+    );
+    expect(secondWsRes.status).toBe(201);
+    const { workspace: secondWs } = (await secondWsRes.json()) as {
+      workspace: { id: string };
+    };
+
+    applyCookieHeaderToMock(cookie);
+
+    // Reject switching into outsider's workspace
+    const forbiddenSwitch = await setActiveWorkspaceAction(
+      outsiderData.workspace.id,
+    );
+    expect(forbiddenSwitch.ok).toBe(false);
+
+    // Succeed switching into owned second workspace and persist httpOnly cookie
+    const okSwitch = await setActiveWorkspaceAction(secondWs.id);
+    expect(okSwitch.ok).toBe(true);
+    expect(
+      mockedCookieSetCalls.some(
+        (c) =>
+          c.name === "lyra_workspace" &&
+          c.value === secondWs.id &&
+          c.options.httpOnly === true,
+      ),
+    ).toBe(true);
+
+    // Dashboard CRUD flow inside secondWs: create, filter, inline quick edit, explicit delete
+    const createdRes = await createProjectPOST(
+      makeJsonRequest(
+        "http://localhost:3000/api/projects",
+        "POST",
+        {
+          workspaceId: secondWs.id,
+          title: "Kaguya Rail Pilot",
+          slug: "kaguya-rail-pilot",
+          format: "storyboard",
+        },
+        cookie,
+      ),
+    );
+    expect(createdRes.status).toBe(201);
+    const { project } = (await createdRes.json()) as {
+      project: { id: string };
+    };
+
+    const filteredRes = await listProjectsGET(
+      makeJsonRequest(
+        `http://localhost:3000/api/projects?workspaceId=${secondWs.id}&format=storyboard&search=kaguya`,
+        "GET",
+        undefined,
+        cookie,
+      ),
+    );
+    expect(filteredRes.status).toBe(200);
+    const listData = (await filteredRes.json()) as {
+      projects: Array<{ id: string }>;
+      projectCount: number;
+    };
+    expect(listData.projectCount).toBe(1);
+    expect(listData.projects.map((p) => p.id)).toEqual([project.id]);
+
+    const primaryListRes = await listProjectsGET(
+      makeJsonRequest(
+        `http://localhost:3000/api/projects?workspaceId=${ownerData.workspace.id}`,
+        "GET",
+        undefined,
+        cookie,
+      ),
+    );
+    expect(primaryListRes.status).toBe(200);
+    const primaryData = (await primaryListRes.json()) as { projectCount: number };
+    expect(primaryData.projectCount).toBe(0);
+
+    // Inline quick metadata edit
+    const editRes = await patchProjectPATCH(
+      makeJsonRequest(
+        `http://localhost:3000/api/projects/${project.id}`,
+        "PATCH",
+        { title: "Kaguya Rail Director Cut", tagline: "Updated tagline" },
+        cookie,
+      ),
+      { params: Promise.resolve({ projectId: project.id }) },
+    );
+    expect(editRes.status).toBe(200);
+
+    // Delete project
+    const delRes = await deleteProjectDELETE(
+      makeJsonRequest(
+        `http://localhost:3000/api/projects/${project.id}`,
+        "DELETE",
+        undefined,
+        cookie,
+      ),
+      { params: Promise.resolve({ projectId: project.id }) },
+    );
+    expect(delRes.status).toBe(200);
+  });
+
+  it("enforces workspace seat quotas, team role changes, and last-owner protection", async () => {
+    const ownerRes = await signupPOST(
+      makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
+        email: "team-owner@lyra.test",
+        password: "Password123!",
+        displayName: "Team Owner",
+      }),
+    );
+    const ownerCookie = extractCookieHeader(ownerRes);
+    const { workspace } = (await ownerRes.json()) as {
+      workspace: { id: string };
+    };
+
+    // Free plan (1 seat) rejects inviting a 2nd member
+    const freeInvite = await membersPOST(
+      makeJsonRequest(
+        `http://localhost:3000/api/workspaces/${workspace.id}/members`,
+        "POST",
+        { email: "teammate@lyra.test", role: "editor" },
+        ownerCookie,
+      ),
+      { params: Promise.resolve({ id: workspace.id }) },
+    );
+    expect(freeInvite.status).toBe(403);
+    const quotaErr = (await freeInvite.json()) as { code: string };
+    expect(quotaErr.code).toBe("TEAM_MEMBER_QUOTA_EXCEEDED");
+
+    // Upgrade to Creator (3 seats), then invite teammate and change role
+    const upRes = await billingPATCH(
+      makeJsonRequest(
+        "http://localhost:3000/api/billing",
+        "PATCH",
+        { workspaceId: workspace.id, plan: "creator" },
+        ownerCookie,
+      ),
+    );
+    expect(upRes.status).toBe(200);
+
+    const inviteRes = await membersPOST(
+      makeJsonRequest(
+        `http://localhost:3000/api/workspaces/${workspace.id}/members`,
+        "POST",
+        { email: "teammate@lyra.test", role: "editor" },
+        ownerCookie,
+      ),
+      { params: Promise.resolve({ id: workspace.id }) },
+    );
+    expect(inviteRes.status).toBe(201);
+    const { member } = (await inviteRes.json()) as { member: { id: string } };
+
+    // Promote invited editor to admin
+    const promoteRes = await memberPATCH(
+      makeJsonRequest(
+        `http://localhost:3000/api/workspaces/${workspace.id}/members/${member.id}`,
+        "PATCH",
+        { role: "admin" },
+        ownerCookie,
+      ),
+      { params: Promise.resolve({ id: workspace.id, memberId: member.id }) },
+    );
+    expect(promoteRes.status).toBe(200);
+
+    // Owner cannot remove themselves while they are the sole owner
+    const rosterRes = await membersGET(
+      makeJsonRequest(
+        `http://localhost:3000/api/workspaces/${workspace.id}/members`,
+        "GET",
+        undefined,
+        ownerCookie,
+      ),
+      { params: Promise.resolve({ id: workspace.id }) },
+    );
+    const roster = (await rosterRes.json()) as {
+      members: Array<{ id: string; role: string }>;
+    };
+    const soleOwnerRow = roster.members.find((m) => m.role === "owner");
+    expect(soleOwnerRow).toBeDefined();
+
+    const removeOwner = await memberDELETE(
+      makeJsonRequest(
+        `http://localhost:3000/api/workspaces/${workspace.id}/members/${soleOwnerRow!.id}`,
+        "DELETE",
+        undefined,
+        ownerCookie,
+      ),
+      {
+        params: Promise.resolve({
+          id: workspace.id,
+          memberId: soleOwnerRow!.id,
+        }),
+      },
+    );
+    expect(removeOwner.status).toBe(400);
+    const lastOwnerErr = (await removeOwner.json()) as { code: string };
+    expect(lastOwnerErr.code).toBe("LAST_OWNER_PROTECTED");
+
+    // Removing the invited teammate succeeds
+    const removeMember = await memberDELETE(
+      makeJsonRequest(
+        `http://localhost:3000/api/workspaces/${workspace.id}/members/${member.id}`,
+        "DELETE",
+        undefined,
+        ownerCookie,
+      ),
+      { params: Promise.resolve({ id: workspace.id, memberId: member.id }) },
+    );
+    expect(removeMember.status).toBe(200);
+  });
+});

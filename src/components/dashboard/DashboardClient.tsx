@@ -1,0 +1,670 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Plus, RotateCcw, Search, Settings, Terminal } from "lucide-react";
+import type { BillingSummaryPayload } from "@/app/api/billing/service";
+import { setActiveWorkspaceAction } from "@/app/settings/actions";
+import { FORMAT_OPTIONS } from "@/components/studio/types";
+import { Badge } from "@/components/ui/Badge";
+import { Button, buttonClasses } from "@/components/ui/Button";
+import { DashboardSlideOverDrawer } from "./DashboardSlideOverDrawer";
+import { DeleteProjectModal } from "./DeleteProjectModal";
+import { NewShowcaseModal } from "./NewShowcaseModal";
+import { ProjectAnalyticsPanel } from "./ProjectAnalyticsPanel";
+import { ProjectCard } from "./ProjectCard";
+import { ProjectDomainsPanel } from "./ProjectDomainsPanel";
+import { ProjectPublishPanel } from "./ProjectPublishPanel";
+import { QuotaUsageStrip } from "./QuotaUsageStrip";
+import {
+  DASHBOARD_CONTROL_CLASSES,
+  ROLE_LABELS,
+  canEditWorkspace,
+  readApiError,
+  type DashboardInitialData,
+  type DashboardProjectItem,
+} from "./types";
+
+export interface DashboardClientProps {
+  initialData: DashboardInitialData;
+}
+
+type DrawerKind = "releases" | "analytics" | "domains";
+
+interface ActiveDrawerState {
+  kind: DrawerKind;
+  project: DashboardProjectItem;
+}
+
+export function DashboardClient({ initialData }: DashboardClientProps) {
+  const router = useRouter();
+  const newShowcaseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const fetchAbortRef = useRef<AbortController | null>(null);
+  const didMountFiltersRef = useRef(false);
+
+  const [activeWorkspace, setActiveWorkspace] = useState(
+    initialData.activeWorkspace,
+  );
+  const [billing, setBilling] = useState<BillingSummaryPayload>(
+    initialData.billing,
+  );
+  const [projects, setProjects] = useState<DashboardProjectItem[]>(
+    initialData.projects,
+  );
+  const [projectCount, setProjectCount] = useState(initialData.projectCount);
+
+  const [search, setSearch] = useState("");
+  const [formatFilter, setFormatFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [loadingProjects, setLoadingProjects] = useState(false);
+  const [switchingWorkspace, setSwitchingWorkspace] = useState(false);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
+
+  const [newModalOpen, setNewModalOpen] = useState(false);
+  const [projectToDelete, setProjectToDelete] =
+    useState<DashboardProjectItem | null>(null);
+  const [activeDrawer, setActiveDrawer] = useState<ActiveDrawerState | null>(
+    null,
+  );
+
+  const [notice, setNotice] = useState<{
+    tone: "status" | "error";
+    text: string;
+    upgradeHref?: string;
+  } | null>(null);
+
+  const canEdit = canEditWorkspace(activeWorkspace.role);
+
+  const fetchWorkspaceProjectsAndBilling = useCallback(
+    async (
+      workspaceId: string,
+      opts: { search: string; format: string; status: string },
+      refreshBilling: boolean,
+    ) => {
+      fetchAbortRef.current?.abort();
+      const controller = new AbortController();
+      fetchAbortRef.current = controller;
+      setLoadingProjects(true);
+
+      try {
+        const params = new URLSearchParams();
+        params.set("workspaceId", workspaceId);
+        if (opts.format !== "all") {
+          params.set("format", opts.format);
+        }
+        if (opts.status !== "all") {
+          params.set("status", opts.status);
+        }
+        if (opts.search.trim()) {
+          params.set("search", opts.search.trim());
+        }
+
+        const requests: Promise<Response>[] = [
+          fetch(`/api/projects?${params.toString()}`, {
+            signal: controller.signal,
+            cache: "no-store",
+          }),
+        ];
+
+        if (refreshBilling) {
+          requests.push(
+            fetch(
+              `/api/billing?workspaceId=${encodeURIComponent(workspaceId)}`,
+              {
+                signal: controller.signal,
+                cache: "no-store",
+              },
+            ),
+          );
+        }
+
+        const [projectsRes, billingRes] = await Promise.all(requests);
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        if (!projectsRes.ok) {
+          const err = await readApiError(
+            projectsRes,
+            "Unable to load showcases for this workspace.",
+          );
+          setNotice({ tone: "error", text: err.message });
+          return;
+        }
+
+        const projData = (await projectsRes.json()) as {
+          projects: DashboardProjectItem[];
+          projectCount: number;
+        };
+        setProjects(projData.projects);
+        setProjectCount(projData.projectCount);
+
+        if (billingRes && billingRes.ok) {
+          const billData = (await billingRes.json()) as BillingSummaryPayload;
+          setBilling(billData);
+          setActiveWorkspace(billData.workspace);
+        }
+      } catch (err) {
+        if ((err as { name?: string })?.name !== "AbortError") {
+          setNotice({
+            tone: "error",
+            text: "Network error while refreshing dashboard.",
+          });
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoadingProjects(false);
+        }
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!didMountFiltersRef.current) {
+      didMountFiltersRef.current = true;
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      void fetchWorkspaceProjectsAndBilling(
+        activeWorkspace.id,
+        { search, format: formatFilter, status: statusFilter },
+        false,
+      );
+    }, 200);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [
+    search,
+    formatFilter,
+    statusFilter,
+    activeWorkspace.id,
+    fetchWorkspaceProjectsAndBilling,
+  ]);
+
+  async function handleWorkspaceChange(nextWorkspaceId: string) {
+    if (nextWorkspaceId === activeWorkspace.id || switchingWorkspace) {
+      return;
+    }
+
+    const found = initialData.workspaces.find(
+      (ws) => ws.id === nextWorkspaceId,
+    );
+    if (!found) {
+      return;
+    }
+
+    setSwitchingWorkspace(true);
+    setNotice(null);
+
+    try {
+      const result = await setActiveWorkspaceAction(nextWorkspaceId);
+      if (!result.ok) {
+        setNotice({ tone: "error", text: result.error });
+        return;
+      }
+
+      setActiveWorkspace(found);
+      router.replace(
+        `/dashboard?workspace=${encodeURIComponent(nextWorkspaceId)}`,
+        { scroll: false },
+      );
+
+      await fetchWorkspaceProjectsAndBilling(
+        nextWorkspaceId,
+        { search, format: formatFilter, status: statusFilter },
+        true,
+      );
+      router.refresh();
+    } finally {
+      setSwitchingWorkspace(false);
+    }
+  }
+
+  async function handleDuplicate(project: DashboardProjectItem) {
+    if (!canEdit || duplicatingId) {
+      return;
+    }
+
+    setDuplicatingId(project.id);
+    setNotice(null);
+
+    try {
+      const res = await fetch(
+        `/api/projects/${encodeURIComponent(project.id)}/duplicate`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        },
+      );
+
+      if (!res.ok) {
+        const err = await readApiError(
+          res,
+          "Unable to duplicate showcase right now.",
+        );
+        setNotice({
+          tone: "error",
+          text: err.message,
+          upgradeHref:
+            err.status === 402 || err.code === "PROJECT_QUOTA_EXCEEDED"
+              ? `/settings?tab=billing&workspace=${encodeURIComponent(activeWorkspace.id)}`
+              : undefined,
+        });
+        return;
+      }
+
+      const data = (await res.json()) as { project: { title: string } };
+      setNotice({
+        tone: "status",
+        text: `Duplicated showcase as "${data.project.title}".`,
+      });
+      await fetchWorkspaceProjectsAndBilling(
+        activeWorkspace.id,
+        { search, format: formatFilter, status: statusFilter },
+        true,
+      );
+    } catch {
+      setNotice({
+        tone: "error",
+        text: "Network error while duplicating showcase.",
+      });
+    } finally {
+      setDuplicatingId(null);
+    }
+  }
+
+  function handleProjectUpdated(updated: DashboardProjectItem) {
+    setProjects((prev) =>
+      prev.map((item) => (item.id === updated.id ? updated : item)),
+    );
+    setNotice({
+      tone: "status",
+      text: `Updated "${updated.title}".`,
+    });
+  }
+
+  function handleProjectDeleted(projectId: string, title: string) {
+    setProjectToDelete(null);
+    setProjects((prev) => prev.filter((item) => item.id !== projectId));
+    setProjectCount((prev) => Math.max(0, prev - 1));
+    setBilling((prev) => ({
+      ...prev,
+      usage: {
+        ...prev.usage,
+        projectsCount: Math.max(0, prev.usage.projectsCount - 1),
+      },
+    }));
+    setNotice({
+      tone: "status",
+      text: `Deleted showcase "${title}".`,
+    });
+  }
+
+  const hasFilters =
+    search.trim().length > 0 ||
+    formatFilter !== "all" ||
+    statusFilter !== "all";
+
+  return (
+    <div className="space-y-8">
+      {/* Header Row */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink-primary sm:text-3xl">
+              Creator Dashboard
+            </h1>
+            <Badge tone="aizome">{billing.planConfig.name} plan</Badge>
+            <Badge tone="neutral">{ROLE_LABELS[activeWorkspace.role]}</Badge>
+          </div>
+          <p className="mt-2 max-w-[65ch] break-words [overflow-wrap:anywhere] text-sm text-ink-secondary tabular-nums">
+            {activeWorkspace.name} · {projectCount}{" "}
+            {projectCount === 1 ? "showcase" : "showcases"} total
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {initialData.workspaces.length > 1 ? (
+            <div className="min-w-0">
+              <label htmlFor="dashboard-workspace-select" className="sr-only">
+                Active workspace
+              </label>
+              <select
+                id="dashboard-workspace-select"
+                value={activeWorkspace.id}
+                disabled={switchingWorkspace}
+                onChange={(event) =>
+                  void handleWorkspaceChange(event.target.value)
+                }
+                className="min-h-10 max-w-[14rem] rounded-md border border-line-strong bg-paper-elevated px-3 py-2 text-sm font-medium text-ink-primary focus:border-aizome focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
+              >
+                {initialData.workspaces.map((ws) => (
+                  <option key={ws.id} value={ws.id}>
+                    {ws.name} ({ROLE_LABELS[ws.role]})
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+
+          <Link
+            href={`/settings?workspace=${encodeURIComponent(activeWorkspace.id)}`}
+            className={buttonClasses({ variant: "secondary", size: "sm" })}
+          >
+            <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Settings</span>
+          </Link>
+
+          {/* Plain <a> strictly required so Next.js never auto-prefetches M5 /dashboard/developers */}
+          <a
+            href="/dashboard/developers"
+            className={buttonClasses({ variant: "secondary", size: "sm" })}
+          >
+            <Terminal className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Developers</span>
+          </a>
+
+          <Button
+            ref={newShowcaseBtnRef}
+            variant="primary"
+            size="sm"
+            disabled={!canEdit}
+            onClick={() => setNewModalOpen(true)}
+          >
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            New showcase
+          </Button>
+        </div>
+      </div>
+
+      {/* Live 4-meter Quota Strip */}
+      <QuotaUsageStrip billing={billing} showUpgradeLink={true} />
+
+      {/* Dismissible Status / Alert Notice */}
+      {notice ? (
+        <div
+          role={notice.tone === "error" ? "alert" : "status"}
+          className={[
+            "flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm font-medium",
+            notice.tone === "error"
+              ? "border-status-danger bg-status-danger-soft text-status-danger"
+              : "border-status-success bg-status-success-soft text-status-success",
+          ].join(" ")}
+        >
+          <p className="min-w-0 break-words [overflow-wrap:anywhere]">
+            {notice.text}{" "}
+            {notice.upgradeHref ? (
+              <Link
+                href={notice.upgradeHref}
+                className="font-semibold underline underline-offset-4"
+              >
+                Upgrade plan
+              </Link>
+            ) : null}
+          </p>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="text-xs font-semibold underline underline-offset-4"
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+
+      {/* Showcases Section */}
+      <section aria-labelledby="dashboard-showcases-heading" className="space-y-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2
+            id="dashboard-showcases-heading"
+            className="font-display text-lg font-semibold text-ink-primary"
+          >
+            Workspace showcases
+          </h2>
+          <p className="text-xs font-medium tabular-nums text-ink-secondary">
+            {loadingProjects
+              ? "Refreshing..."
+              : `Showing ${projects.length} of ${projectCount}`}
+          </p>
+        </div>
+
+        {/* Flat Search & Filter Toolbar */}
+        <div className="grid grid-cols-1 gap-3 border-y border-line-hairline py-4 md:grid-cols-12 md:items-end">
+          <div className="min-w-0 md:col-span-5">
+            <label
+              htmlFor="dashboard-search"
+              className="mb-1.5 block text-xs font-semibold text-ink-primary"
+            >
+              Search showcases
+            </label>
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-secondary"
+                aria-hidden="true"
+              />
+              <input
+                id="dashboard-search"
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Title, slug, genre, or tag..."
+                maxLength={100}
+                className={`${DASHBOARD_CONTROL_CLASSES} pl-9`}
+              />
+            </div>
+          </div>
+
+          <div className="min-w-0 md:col-span-3">
+            <label
+              htmlFor="dashboard-format-filter"
+              className="mb-1.5 block text-xs font-semibold text-ink-primary"
+            >
+              Format
+            </label>
+            <select
+              id="dashboard-format-filter"
+              value={formatFilter}
+              onChange={(event) => setFormatFilter(event.target.value)}
+              className={DASHBOARD_CONTROL_CLASSES}
+            >
+              <option value="all">All formats</option>
+              {FORMAT_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="min-w-0 md:col-span-2">
+            <label
+              htmlFor="dashboard-status-filter"
+              className="mb-1.5 block text-xs font-semibold text-ink-primary"
+            >
+              Status
+            </label>
+            <select
+              id="dashboard-status-filter"
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+              className={DASHBOARD_CONTROL_CLASSES}
+            >
+              <option value="all">All statuses</option>
+              <option value="published">Published</option>
+              <option value="draft">Draft</option>
+              <option value="paused">Paused</option>
+            </select>
+          </div>
+
+          <div className="flex items-center md:col-span-2 md:justify-end">
+            {hasFilters ? (
+              <Button
+                variant="secondary"
+                size="md"
+                onClick={() => {
+                  setSearch("");
+                  setFormatFilter("all");
+                  setStatusFilter("all");
+                }}
+              >
+                <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                Clear filters
+              </Button>
+            ) : null}
+          </div>
+        </div>
+
+        {/* Project Grid or Empty State */}
+        {projects.length === 0 ? (
+          <div className="rounded-lg border border-line-hairline bg-paper-elevated p-8 text-center">
+            {hasFilters ? (
+              <>
+                <p className="font-display text-base font-semibold text-ink-primary">
+                  No showcases match these filters
+                </p>
+                <p className="mx-auto mt-2 max-w-[52ch] text-sm text-ink-secondary">
+                  Reset your search term or status and format filters to view
+                  all workspace projects.
+                </p>
+                <div className="mt-5">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setSearch("");
+                      setFormatFilter("all");
+                      setStatusFilter("all");
+                    }}
+                  >
+                    Reset filters
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="font-display text-base font-semibold text-ink-primary">
+                  {canEdit
+                    ? "Create your first interactive anime showcase"
+                    : "No showcases in this view-only workspace yet"}
+                </p>
+                <p className="mx-auto mt-2 max-w-[52ch] text-sm text-ink-secondary">
+                  {canEdit
+                    ? "Direct branching visual novels, character codices, kinetic storyboards, or illustrated world atlases with built-in cel artwork."
+                    : "Ask a workspace editor, admin, or owner to create and publish the first showcase."}
+                </p>
+                {canEdit ? (
+                  <div className="mt-5">
+                    <Button
+                      variant="primary"
+                      size="md"
+                      onClick={() => setNewModalOpen(true)}
+                    >
+                      <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      Create showcase
+                    </Button>
+                  </div>
+                ) : null}
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {projects.map((project, idx) => (
+              <ProjectCard
+                key={project.id}
+                project={project}
+                cardIndex={idx}
+                role={activeWorkspace.role}
+                currentUserId={initialData.currentUser.id}
+                planConfig={billing.planConfig}
+                duplicating={duplicatingId === project.id}
+                onUpdated={handleProjectUpdated}
+                onOpenReleases={(item) =>
+                  setActiveDrawer({ kind: "releases", project: item })
+                }
+                onOpenAnalytics={(item) =>
+                  setActiveDrawer({ kind: "analytics", project: item })
+                }
+                onOpenDomains={(item) =>
+                  setActiveDrawer({ kind: "domains", project: item })
+                }
+                onDuplicate={(item) => void handleDuplicate(item)}
+                onRequestDelete={(item, triggerEl) => {
+                  deleteTriggerRef.current = triggerEl;
+                  setProjectToDelete(item);
+                }}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Modals & Drawers */}
+      <NewShowcaseModal
+        open={newModalOpen}
+        workspaceId={activeWorkspace.id}
+        workspaceName={activeWorkspace.name}
+        planConfig={billing.planConfig}
+        hostBaseDomain={initialData.hostBaseDomain}
+        returnFocusRef={newShowcaseBtnRef}
+        onClose={() => setNewModalOpen(false)}
+      />
+
+      <DeleteProjectModal
+        project={projectToDelete}
+        returnFocusRef={deleteTriggerRef}
+        onClose={() => setProjectToDelete(null)}
+        onDeleted={handleProjectDeleted}
+      />
+
+      <DashboardSlideOverDrawer
+        open={activeDrawer !== null}
+        title={
+          activeDrawer
+            ? activeDrawer.kind === "releases"
+              ? `Releases: ${activeDrawer.project.title}`
+              : activeDrawer.kind === "analytics"
+                ? `Analytics & Leads: ${activeDrawer.project.title}`
+                : `Custom Domains: ${activeDrawer.project.title}`
+            : ""
+        }
+        subtitle={activeDrawer ? `/s/${activeDrawer.project.slug}` : undefined}
+        onClose={() => setActiveDrawer(null)}
+      >
+        {activeDrawer?.kind === "releases" ? (
+          <ProjectPublishPanel
+            projectId={activeDrawer.project.id}
+            workspaceId={activeWorkspace.id}
+            role={activeWorkspace.role}
+            onProjectMutated={() => {
+              void fetchWorkspaceProjectsAndBilling(
+                activeWorkspace.id,
+                { search, format: formatFilter, status: statusFilter },
+                true,
+              );
+            }}
+          />
+        ) : null}
+
+        {activeDrawer?.kind === "analytics" ? (
+          <ProjectAnalyticsPanel projectId={activeDrawer.project.id} />
+        ) : null}
+
+        {activeDrawer?.kind === "domains" ? (
+          <ProjectDomainsPanel
+            projectId={activeDrawer.project.id}
+            workspaceId={activeWorkspace.id}
+            role={activeWorkspace.role}
+          />
+        ) : null}
+      </DashboardSlideOverDrawer>
+    </div>
+  );
+}
