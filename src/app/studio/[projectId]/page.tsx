@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { and, asc, eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
@@ -203,6 +205,11 @@ export default async function StudioProjectPage({
 
   const planConfig = getPlanConfig(memberRow.workspace.plan);
   const canEdit = hasRequiredRole(memberRow.role, "editor");
+  const publishEndpointReady =
+    fs.existsSync(path.join(process.cwd(), "src/app/api/publish/route.ts")) ||
+    fs.existsSync(
+      path.join(process.cwd(), ".next/server/app/api/publish/route.js"),
+    );
 
   return (
     <StudioWorkspace
@@ -223,6 +230,7 @@ export default async function StudioProjectPage({
         role: memberRow.role,
         canEdit,
         hostBaseDomain: getHostBaseDomain(),
+        publishEndpointReady,
       }}
     />
   );

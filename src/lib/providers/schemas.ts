@@ -18,11 +18,37 @@ import {
   type ProviderId,
 } from "./types";
 
-const safeHexColor = (fallback: string) =>
-  z
+const STRICT_HEX_COLOR_RE = /^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6})$/;
+
+function expandShortHex(hex: string): string {
+  const lower = hex.toLowerCase();
+  if (lower.length === 4) {
+    return `#${lower[1]}${lower[1]}${lower[2]}${lower[2]}${lower[3]}${lower[3]}`;
+  }
+  return lower;
+}
+
+function normalizeStrictHexColor(value: string, fallback: string): string {
+  const safeFallback = STRICT_HEX_COLOR_RE.test(fallback)
+    ? expandShortHex(fallback)
+    : "#c50516";
+  const sanitized = sanitizeColor(value, safeFallback);
+  if (!STRICT_HEX_COLOR_RE.test(sanitized)) {
+    return safeFallback;
+  }
+  return expandShortHex(sanitized);
+}
+
+const safeHexColor = (fallback: string) => {
+  const normalizedFallback = STRICT_HEX_COLOR_RE.test(fallback)
+    ? expandShortHex(fallback)
+    : "#c50516";
+  return z
     .string()
     .trim()
-    .transform((val) => sanitizeColor(val, fallback));
+    .transform((val) => normalizeStrictHexColor(val, normalizedFallback))
+    .catch(normalizedFallback);
+};
 
 const sceneScriptDraftSchema = z.object({
   mode: z.literal("scene_script").default("scene_script"),

@@ -12,14 +12,13 @@ import {
 } from "@/lib/auth";
 import { getPlanConfig } from "@/lib/plans";
 import {
-  assertSafeExternalUrl,
   generateCreativeAssist,
   GENERATION_MODES,
   getByokConfig,
   isBedrockConfigured,
   isByokConfigured,
   ProviderError,
-  resolveByokTargetUrl,
+  validateAndResolveByokTargetUrl,
   type GenerateResult,
 } from "@/lib/providers";
 import {
@@ -154,9 +153,7 @@ export async function POST(req: Request) {
       const byokCfg = getByokConfig(parsed.byok);
       if (byokCfg.endpoint) {
         try {
-          await assertSafeExternalUrl(byokCfg.endpoint);
-          const resolvedTarget = resolveByokTargetUrl(byokCfg.endpoint);
-          await assertSafeExternalUrl(resolvedTarget);
+          await validateAndResolveByokTargetUrl(byokCfg.endpoint);
         } catch (err) {
           if (err instanceof ProviderError) {
             throw new AuthError(err.message, err.status, err.code, {

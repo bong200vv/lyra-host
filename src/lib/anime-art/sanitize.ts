@@ -15,26 +15,28 @@ const FORBIDDEN_COLOR_FRAGMENTS = [
   "expression(",
 ];
 
+const FORBIDDEN_COLOR_CONTROL_RE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+
 const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
 const RGB_CHANNEL = "(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)";
 const ALPHA_VALUE = "(?:0(?:\\.\\d{1,3})?|1(?:\\.0{1,3})?)";
 const RGB_COLOR_RE = new RegExp(
-  `^rgb\\(\\s*${RGB_CHANNEL}\\s*,\\s*${RGB_CHANNEL}\\s*,\\s*${RGB_CHANNEL}\\s*\\)$`,
+  `^rgb\\( *${RGB_CHANNEL} *, *${RGB_CHANNEL} *, *${RGB_CHANNEL} *\\)$`,
   "i",
 );
 const RGBA_COLOR_RE = new RegExp(
-  `^rgba\\(\\s*${RGB_CHANNEL}\\s*,\\s*${RGB_CHANNEL}\\s*,\\s*${RGB_CHANNEL}\\s*,\\s*${ALPHA_VALUE}\\s*\\)$`,
+  `^rgba\\( *${RGB_CHANNEL} *, *${RGB_CHANNEL} *, *${RGB_CHANNEL} *, *${ALPHA_VALUE} *\\)$`,
   "i",
 );
 
 const OKLCH_COLOR_RE =
-  /^oklch\(\s*(?:0(?:\.\d{1,4})?|1(?:\.0{1,4})?|\d{1,2}(?:\.\d{1,2})?%|100%)\s+(?:0(?:\.\d{1,4})?)\s+(?:\d{1,3}(?:\.\d{1,2})?)(?:\s*\/\s*(?:0(?:\.\d{1,4})?|1(?:\.0{1,4})?|\d{1,2}%|100%))?\s*\)$/i;
+  /^oklch\( *(?:0(?:\.\d{1,4})?|1(?:\.0{1,4})?|\d{1,2}(?:\.\d{1,2})?%|100%) +(?:0(?:\.\d{1,4})?) +(?:\d{1,3}(?:\.\d{1,2})?)(?: *\/ *(?:0(?:\.\d{1,4})?|1(?:\.0{1,4})?|\d{1,2}%|100%))? *\)$/i;
 
 const SAFE_PREFIX_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,24}$/;
 
 function isValidSafeColor(value: string): boolean {
-  if (!value || value.length > 48) {
+  if (!value || value.length > 48 || FORBIDDEN_COLOR_CONTROL_RE.test(value)) {
     return false;
   }
   const lower = value.toLowerCase();
@@ -77,19 +79,60 @@ export function sanitizeColor(
 }
 
 /**
- * Escapes arbitrary user-supplied strings for safe XML/SVG text and attribute interpolation.
+ * Drops unpaired UTF-16 high/low surrogates while preserving valid surrogate pairs.
  */
-export function escapeXml(
+function stripUnpairedSurrogates(input: string): string {
+  let out = "";
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      if (i + 1 < input.length) {
+        const next = input.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          out += input[i] + input[i + 1];
+          i += 1;
+          continue;
+        }
+      }
+      continue;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) {
+      continue;
+    }
+    out += input[i];
+  }
+  return out;
+}
+
+/**
+ * Strips lone UTF-16 surrogates, XML 1.0 illegal control/non-characters, and
+ * truncates strictly by Unicode code points (never splitting surrogate pairs).
+ */
+export function sanitizeXmlText(
   input: string | null | undefined,
   maxLength = 160,
 ): string {
   if (typeof input !== "string") {
     return "";
   }
-  const cleaned = input
+  const cleaned = stripUnpairedSurrogates(input)
     .replace(/[\u0000-\u001f\u007f]/g, " ")
-    .trim()
-    .slice(0, Math.max(1, maxLength));
+    .replace(/[\ufffe\uffff]/g, "")
+    .trim();
+
+  return Array.from(cleaned)
+    .slice(0, Math.max(1, maxLength))
+    .join("");
+}
+
+/**
+ * Escapes arbitrary user-supplied strings for safe XML/SVG text and attribute interpolation.
+ */
+export function escapeXml(
+  input: string | null | undefined,
+  maxLength = 160,
+): string {
+  const cleaned = sanitizeXmlText(input, maxLength);
 
   return cleaned
     .replace(/&/g, "&amp;")

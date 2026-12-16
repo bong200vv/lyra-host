@@ -355,7 +355,7 @@ export function CharacterCodexTab({
         {formError ? (
           <p
             role="alert"
-            className="rounded-md bg-status-danger-soft px-3 py-2.5 text-sm font-medium text-status-danger"
+            className="min-w-0 break-words [overflow-wrap:anywhere] rounded-md bg-status-danger-soft px-3 py-2.5 text-sm font-medium text-status-danger"
           >
             {formError}
           </p>
@@ -726,8 +726,8 @@ export function CharacterCodexTab({
           </div>
 
           {canEdit && !isCreating && activeCharacter && confirmDelete ? (
-            <div className="space-y-2 rounded-md bg-status-danger-soft p-3.5">
-              <p className="text-xs font-semibold text-status-danger">
+            <div className="min-w-0 space-y-2 rounded-md bg-status-danger-soft p-3.5">
+              <p className="min-w-0 break-words [overflow-wrap:anywhere] text-xs font-semibold text-status-danger">
                 Delete &ldquo;{activeCharacter.name}&rdquo;? Any scene using
                 this portrait will clear its character link.
               </p>

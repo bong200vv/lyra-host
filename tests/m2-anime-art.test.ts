@@ -164,4 +164,92 @@ describe("F07 Lyra Anime Cel Art Engine", () => {
     expect(dataUri.startsWith("data:image/svg+xml;charset=utf-8,")).toBe(true);
     expect(decodeURIComponent(dataUri.split(",")[1] ?? "")).toContain("黒澤 蓮");
   });
+
+  it("prevents UTF-16 surrogate splitting, strips lone surrogates/XML non-chars, and guards non-string names (FIX-3 regression)", () => {
+    const hasUnpairedSurrogate = (text: string): boolean => {
+      for (let i = 0; i < text.length; i += 1) {
+        const code = text.charCodeAt(i);
+        if (code >= 0xd800 && code <= 0xdbff) {
+          const next = i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
+          if (next < 0xdc00 || next > 0xdfff) {
+            return true;
+          }
+          i += 1;
+        } else if (code >= 0xdc00 && code <= 0xdfff) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const trickyNames: Array<string> = [
+      `A${"🌸".repeat(50)}`, // 101 UTF-16 code units: previously split emoji at index 79/80
+      `A${"🌸".repeat(100)}`, // exceeds 80 Unicode code points
+      "LoneHigh\uD83DTest",
+      "LoneLow\uDC00Test",
+      "TrailingHigh\uD83D",
+      "NonChar\uFFFE\uFFFFEnd",
+      "\uD83D\uFFFE\uFFFF", // collapses cleanly to fallback "Character"
+      42 as unknown as string, // non-string runtime value
+    ];
+
+    for (const name of trickyNames) {
+      const svg = renderCharacterPortraitSvg(
+        {
+          name,
+          hairStyle: "ponytail",
+          hairColor: "#223344",
+          eyeColor: "#c50516",
+          accentColor: "#1d4e89",
+          outfitStyle: "cyber_coat",
+        },
+        "determined",
+      );
+
+      expect(hasUnpairedSurrogate(svg)).toBe(false);
+      expect(svg).not.toMatch(/[\uFFFE\uFFFF\u0000-\u0008\u000B\u000C\u000E-\u001F]/);
+      expect(() => svgToDataUri(svg)).not.toThrow();
+    }
+
+    // escapeXml code-point truncation, lone surrogate stripping, valid pair preservation, and non-string guard
+    const escapedEmoji = escapeXml(`A${"🌸".repeat(100)}`, 160);
+    expect(hasUnpairedSurrogate(escapedEmoji)).toBe(false);
+    expect(() => encodeURIComponent(escapedEmoji)).not.toThrow();
+    expect(escapeXml("Test\uD83D_\uDC00\uFFFE\uFFFFOk")).toBe("Test_Ok");
+    expect(escapeXml("Valid🌸Pair")).toBe("Valid🌸Pair");
+    expect(escapeXml(42 as unknown as string)).toBe("");
+  });
+
+  it("rejects XML 1.0 control characters and non-ASCII Unicode spaces inside sanitizeColor (FIX-4 regression)", () => {
+    const illegalColors = [
+      "rgb(\x0b10,20,30)",
+      "oklch(0.5\x0c0.2 27)",
+      "rgb(10,\u00a020,30)",
+      "oklch(0.5\u20280.2 27)",
+      "rgba(10, 20, 30,\u20290.5)",
+      "rgb(\t10, 20, 30)",
+    ];
+
+    for (const bad of illegalColors) {
+      expect(sanitizeColor(bad, "#1d4e89")).toBe("#1d4e89");
+
+      const backdrop = renderWorldBackdropSvg("kyoto_shrine", "dusk", bad);
+      expect(backdrop).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u2028\u2029]/);
+      expect(backdrop).not.toContain(bad);
+      expect(backdrop).toContain("#c50516");
+
+      const portrait = renderCharacterPortraitSvg(
+        {
+          name: "Safe Name",
+          hairStyle: "bob_cut",
+          hairColor: bad,
+          eyeColor: bad,
+          accentColor: bad,
+          outfitStyle: "academy",
+        },
+        "calm",
+      );
+      expect(portrait).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u2028\u2029]/);
+    }
+  });
 });

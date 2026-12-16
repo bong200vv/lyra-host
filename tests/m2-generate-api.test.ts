@@ -150,26 +150,35 @@ describe("F08 Generate API Routes (/api/generate & /api/generate/providers)", ()
     );
     expect(outsiderRes.status).toBe(403);
 
-    // SSRF payload -> 400 SSRF_BLOCKED and MUST NOT increment credits
-    const ssrfRes = await generateRoute(
-      makeJsonRequest(
-        "http://localhost:3000/api/generate",
-        "POST",
-        {
-          mode: "scene_script",
-          prompt: "Test SSRF protection",
-          provider: "byok",
-          byok: {
-            endpoint: "http://169.254.169.254/latest/meta-data/",
-            apiKey: "sk-test",
+    // SSRF payloads (metadata, IPv4-translated IPv6, Teredo, Benchmarking) -> 400 SSRF_BLOCKED and MUST NOT increment credits
+    const ssrfEndpoints = [
+      "http://169.254.169.254/latest/meta-data/",
+      "http://[::ffff:0:127.0.0.1]:1/v1",
+      "http://[::ffff:0:169.254.169.254]/v1",
+      "http://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/v1",
+      "http://[2001:2::1]/v1",
+    ];
+    for (const endpoint of ssrfEndpoints) {
+      const ssrfRes = await generateRoute(
+        makeJsonRequest(
+          "http://localhost:3000/api/generate",
+          "POST",
+          {
+            mode: "scene_script",
+            prompt: "Test SSRF protection",
+            provider: "byok",
+            byok: {
+              endpoint,
+              apiKey: "sk-test",
+            },
           },
-        },
-        owner.cookie,
-      ),
-    );
-    expect(ssrfRes.status).toBe(400);
-    const ssrfBody = (await ssrfRes.json()) as { code: string };
-    expect(ssrfBody.code).toBe("SSRF_BLOCKED");
+          owner.cookie,
+        ),
+      );
+      expect(ssrfRes.status).toBe(400);
+      const ssrfBody = (await ssrfRes.json()) as { code: string };
+      expect(ssrfBody.code).toBe("SSRF_BLOCKED");
+    }
 
     // Explicit unconfigured Bedrock -> 400 PROVIDER_NOT_CONFIGURED and MUST NOT increment credits
     const uncfgRes = await generateRoute(

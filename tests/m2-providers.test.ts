@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { hexColorSchema } from "@/app/api/projects/_helpers";
 import {
   assertSafeExternalUrl,
   BedrockProvider,
@@ -7,6 +8,7 @@ import {
   GENERATION_MODES,
   getProviderStatuses,
   LyraCelEngineProvider,
+  parseAndValidateDraft,
   ProviderError,
   type DnsLookupFn,
 } from "@/lib/providers";
@@ -73,6 +75,15 @@ describe("F08 Pluggable AI Providers & SSRF Security", () => {
       "http://[fe80::1]/v1",
       "http://[64:ff9b::169.254.169.254]/v1",
       "http://[2002:7f00:0001::1]/v1",
+      "http://[2002:5db8:d822::1]/v1", // 6to4 blocked unconditionally
+      "http://[::ffff:0:127.0.0.1]/v1", // RFC 2765 IPv4-translated loopback
+      "http://[::ffff:0:169.254.169.254]/v1", // RFC 2765 IPv4-translated metadata
+      "http://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/v1", // Teredo (2001::/23)
+      "http://[2001:2::1]/v1", // Benchmarking (2001::/23)
+      "http://[2001:10::1]/v1", // ORCHID (2001::/23)
+      "http://[2001:db8::1]/v1", // Documentation
+      "http://[3fff::1]/v1", // RFC 9637 Documentation
+      "http://[4000::1]/v1", // Non-global unallocated IPv6
       "file:///etc/passwd",
       "ftp://example.com/v1",
       "https://user:pass@api.example.com/v1",
@@ -91,7 +102,7 @@ describe("F08 Pluggable AI Providers & SSRF Security", () => {
       });
     }
 
-    // DNS rebinding / private IP resolution checks
+    // DNS rebinding / private IP resolution checks (including mixed public + IPv4-translated IPv6)
     const privateDnsPayloads = [
       [{ address: "127.0.0.1", family: 4 }],
       [{ address: "169.254.169.254", family: 4 }],
@@ -99,6 +110,14 @@ describe("F08 Pluggable AI Providers & SSRF Security", () => {
       [
         { address: "93.184.216.34", family: 4 },
         { address: "10.0.0.5", family: 4 },
+      ],
+      [
+        { address: "93.184.216.34", family: 4 },
+        { address: "::ffff:0:127.0.0.1", family: 6 },
+      ],
+      [
+        { address: "93.184.216.34", family: 4 },
+        { address: "2001:0:4136:e378:8000:63bf:3fff:fdd2", family: 6 },
       ],
     ];
 
@@ -110,12 +129,24 @@ describe("F08 Pluggable AI Providers & SSRF Security", () => {
       ).rejects.toMatchObject({ code: "SSRF_BLOCKED" });
     }
 
-    // Valid public host passes cleanly
+    // Valid public IPv4 hostname, Global Unicast IPv6, and public IPv4-mapped IPv6 pass cleanly
     const safeUrl = await assertSafeExternalUrl(
       "https://api.example.com/v1/chat/completions",
       { lookup: publicLookup },
     );
     expect(safeUrl.hostname).toBe("api.example.com");
+
+    const safeIpv6 = await assertSafeExternalUrl(
+      "https://[2606:2800:220:1:248:1893:25c8:1946]/v1",
+      { lookup: publicLookup },
+    );
+    expect(safeIpv6.protocol).toBe("https:");
+
+    const safeMappedPublic = await assertSafeExternalUrl(
+      "https://[::ffff:93.184.216.34]/v1",
+      { lookup: publicLookup },
+    );
+    expect(safeMappedPublic.protocol).toBe("https:");
   });
 
   it("blocks HTTP 3xx redirects in ByokProvider and succeeds against mocked public endpoint", async () => {
@@ -143,9 +174,13 @@ describe("F08 Pluggable AI Providers & SSRF Security", () => {
       }),
     ).rejects.toMatchObject({ code: "SSRF_BLOCKED", status: 400 });
 
+    let lookupCount = 0;
     let capturedUrl = "";
     const okProvider = new ByokProvider({
-      lookup: publicLookup,
+      lookup: async (host) => {
+        lookupCount += 1;
+        return publicLookup(host);
+      },
       fetchFn: async (input) => {
         capturedUrl = String(input);
         return new Response(
@@ -184,6 +219,7 @@ describe("F08 Pluggable AI Providers & SSRF Security", () => {
       },
     });
 
+    expect(lookupCount).toBe(1);
     expect(capturedUrl).toBe("https://api.example.com/v1/chat/completions");
     expect(result.providerUsed).toBe("byok");
     expect(result.model).toBe("custom-anime-v1");
@@ -339,5 +375,104 @@ describe("F08 Pluggable AI Providers & SSRF Security", () => {
         { byok: ssrfByok },
       ),
     ).rejects.toBeInstanceOf(ProviderError);
+  });
+
+  it("normalizes character_concept and art_direction colors strictly to lowercase #rrggbb compatible with CRUD hexColorSchema (FIX-5 regression)", () => {
+    const charDraft = parseAndValidateDraft(
+      "character_concept",
+      JSON.stringify({
+        mode: "character_concept",
+        name: "Sora Hayashi",
+        epithet: "Rain Courier",
+        japaneseName: "林 空",
+        role: "Scout",
+        bio: "Carries sealed cel frames across Shibuya platforms before midnight.",
+        hairStyle: "bob_cut",
+        hairColor: "rgb(31, 36, 48)",
+        eyeColor: "#AbC",
+        accentColor: "oklch(0.52 0.21 27)",
+        outfitStyle: "streetwear",
+        defaultEmotion: "calm",
+        stats: [{ label: "Agility", value: 86 }],
+      }),
+      "bedrock",
+    );
+
+    expect(charDraft.mode).toBe("character_concept");
+    if (charDraft.mode === "character_concept") {
+      expect(charDraft.hairColor).toBe("#1f2430");
+      expect(charDraft.eyeColor).toBe("#aabbcc");
+      expect(charDraft.accentColor).toBe("#c50516");
+      // Every normalized color MUST pass F09's strict hexColorSchema
+      expect(hexColorSchema.parse(charDraft.hairColor)).toBe("#1f2430");
+      expect(hexColorSchema.parse(charDraft.eyeColor)).toBe("#aabbcc");
+      expect(hexColorSchema.parse(charDraft.accentColor)).toBe("#c50516");
+    }
+
+    const alphaHexChar = parseAndValidateDraft(
+      "character_concept",
+      JSON.stringify({
+        mode: "character_concept",
+        name: "Ren Tachibana",
+        bio: "Keeper of the brass compass.",
+        hairColor: "#1f2430ff",
+        eyeColor: "#1D4E89",
+        accentColor: "rgba(197, 5, 22, 0.8)",
+      }),
+      "byok",
+    );
+    expect(alphaHexChar.mode).toBe("character_concept");
+    if (alphaHexChar.mode === "character_concept") {
+      expect(alphaHexChar.hairColor).toBe("#1f2430");
+      expect(alphaHexChar.eyeColor).toBe("#1d4e89");
+      expect(alphaHexChar.accentColor).toBe("#c50516");
+      expect(hexColorSchema.parse(alphaHexChar.hairColor)).toBe("#1f2430");
+      expect(hexColorSchema.parse(alphaHexChar.eyeColor)).toBe("#1d4e89");
+      expect(hexColorSchema.parse(alphaHexChar.accentColor)).toBe("#c50516");
+    }
+
+    const artNonHex = parseAndValidateDraft(
+      "art_direction",
+      JSON.stringify({
+        mode: "art_direction",
+        worldPack: "kyoto_shrine",
+        timeOfDay: "dusk",
+        atmosphere: "sakura",
+        speakerEmotion: "determined",
+        speakerPosition: "center",
+        coverAccent: "oklch(0.52 0.21 27)",
+        cameraNote: "28mm low push-in.",
+        lightingSummary: "Warm lantern rim against cool slate shadows.",
+        paletteNotes: ["Key light: warm amber."],
+      }),
+      "byok",
+    );
+    expect(artNonHex.mode).toBe("art_direction");
+    if (artNonHex.mode === "art_direction") {
+      expect(artNonHex.coverAccent).toBe("#c50516");
+      expect(hexColorSchema.parse(artNonHex.coverAccent)).toBe("#c50516");
+    }
+
+    const artShortHex = parseAndValidateDraft(
+      "art_direction",
+      JSON.stringify({
+        mode: "art_direction",
+        worldPack: "coastal_hilltown",
+        timeOfDay: "day",
+        atmosphere: "none",
+        speakerEmotion: "smiling",
+        speakerPosition: "right",
+        coverAccent: "#2A8",
+        cameraNote: "50mm harbor panorama.",
+        lightingSummary: "Crisp coastal daylight.",
+        paletteNotes: ["Sky: sunlit azure."],
+      }),
+      "bedrock",
+    );
+    expect(artShortHex.mode).toBe("art_direction");
+    if (artShortHex.mode === "art_direction") {
+      expect(artShortHex.coverAccent).toBe("#22aa88");
+      expect(hexColorSchema.parse(artShortHex.coverAccent)).toBe("#22aa88");
+    }
   });
 });

@@ -14,7 +14,12 @@ export * from "./config";
 export * from "./ssrf";
 export * from "./schemas";
 export { BedrockProvider, type BedrockProviderDeps } from "./bedrock";
-export { ByokProvider, type ByokProviderDeps, resolveByokTargetUrl } from "./byok";
+export {
+  ByokProvider,
+  type ByokProviderDeps,
+  resolveByokTargetUrl,
+  validateAndResolveByokTargetUrl,
+} from "./byok";
 export { LyraCelEngineProvider } from "./lyra-cel";
 
 export interface ProviderRegistryDeps {

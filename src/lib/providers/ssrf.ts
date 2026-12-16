@@ -147,20 +147,7 @@ export function expandIpv6Hextets(rawIp: string): number[] | null {
 }
 
 function isBlockedIpv6Hextets(h: number[]): boolean {
-  const allZeroPrefix6 =
-    h[0] === 0 &&
-    h[1] === 0 &&
-    h[2] === 0 &&
-    h[3] === 0 &&
-    h[4] === 0 &&
-    h[5] === 0;
-
-  // ::/128 unspecified, ::1/128 loopback, and deprecated ::/96 IPv4-compatible
-  if (allZeroPrefix6) {
-    return true;
-  }
-
-  // ::ffff:0:0/96 IPv4-mapped (catches ::ffff:127.0.0.1, ::ffff:7f00:1, ::ffff:a9fe:a9fe)
+  // ::ffff:0:0/96 IPv4-mapped — allow ONLY if embedded IPv4 is publicly routable
   if (
     h[0] === 0 &&
     h[1] === 0 &&
@@ -173,21 +160,16 @@ function isBlockedIpv6Hextets(h: number[]): boolean {
     return isBlockedIpv4Uint32(embeddedV4);
   }
 
-  // NAT64 well-known (64:ff9b::/96) and local-use (64:ff9b:1::/48)
-  if (h[0] === 0x0064 && h[1] === 0xff9b) {
+  // Strict IANA Global Unicast allowlist (2000::/3).
+  // Automatically blocks ::/128, ::1/128, ::/96, RFC 2765 IPv4-translated ::ffff:0:0:0/96,
+  // NAT64 (64:ff9b::/96, 64:ff9b:1::/48), discard (100::/64), ULA (fc00::/7),
+  // link-local (fe80::/10), site-local (fec0::/10), multicast (ff00::/8), and unallocated ranges.
+  if ((h[0] & 0xe000) !== 0x2000) {
     return true;
   }
 
-  // 6to4 (2002::/16) — inspect embedded IPv4
-  if (h[0] === 0x2002) {
-    const embeddedV4 = (((h[1] & 0xffff) << 16) | (h[2] & 0xffff)) >>> 0;
-    if (isBlockedIpv4Uint32(embeddedV4)) {
-      return true;
-    }
-  }
-
-  // 100::/64 discard prefix
-  if (h[0] === 0x0100 && h[1] === 0 && h[2] === 0 && h[3] === 0) {
+  // 2001::/23 IETF Protocol Assignments (covers Teredo 2001:0::/32, Benchmarking 2001:2::/48, ORCHID 2001:10::/28, etc.)
+  if (h[0] === 0x2001 && (h[1] & 0xfe00) === 0x0000) {
     return true;
   }
 
@@ -196,18 +178,13 @@ function isBlockedIpv6Hextets(h: number[]): boolean {
     return true;
   }
 
-  // fc00::/7 Unique Local Address (ULA)
-  if ((h[0] & 0xfe00) === 0xfc00) {
+  // 2002::/16 deprecated 6to4 (block unconditionally for defense-in-depth)
+  if (h[0] === 0x2002) {
     return true;
   }
 
-  // fe80::/10 link-local & fec0::/10 deprecated site-local
-  if ((h[0] & 0xffc0) === 0xfe80 || (h[0] & 0xffc0) === 0xfec0) {
-    return true;
-  }
-
-  // ff00::/8 multicast
-  if ((h[0] & 0xff00) === 0xff00) {
+  // 3fff::/20 documentation (RFC 9637)
+  if (h[0] === 0x3fff && (h[1] & 0xf000) === 0x0000) {
     return true;
   }
 

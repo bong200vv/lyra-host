@@ -193,18 +193,29 @@ export function ProjectSettingsTab({
           onChange={(e) => setTitle(e.target.value)}
         />
 
-        <Input
-          id="settings-slug"
-          label="Hosted slug"
-          required
-          prefix={`${hostBaseDomain}/s/`}
-          value={slug}
-          disabled={!canEdit}
-          maxLength={48}
-          className="font-mono"
-          helperText={`Subdomain preview: ${slugDisplay}.${hostBaseDomain}`}
-          onChange={(e) => setSlug(e.target.value)}
-        />
+        <div>
+          <Input
+            id="settings-slug"
+            label="Hosted slug"
+            required
+            prefix={`${hostBaseDomain}/s/`}
+            value={slug}
+            disabled={!canEdit}
+            maxLength={48}
+            className="font-mono"
+            aria-describedby="settings-slug-preview"
+            onChange={(e) => setSlug(e.target.value)}
+          />
+          <p
+            id="settings-slug-preview"
+            className="mt-1.5 break-all text-xs text-ink-secondary"
+          >
+            Subdomain preview:{" "}
+            <span className="font-mono">
+              {slugDisplay}.{hostBaseDomain}
+            </span>
+          </p>
+        </div>
 
         <Input
           id="settings-tagline"
@@ -259,6 +270,7 @@ export function ProjectSettingsTab({
           <Input
             id="settings-genre"
             label="Genre"
+            required
             value={genre}
             disabled={!canEdit}
             maxLength={60}

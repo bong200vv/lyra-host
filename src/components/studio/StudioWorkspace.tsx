@@ -404,11 +404,13 @@ export function StudioWorkspace({ initialData }: StudioWorkspaceProps) {
   };
 
   const handleCharacterDeleted = (characterId: string) => {
-    setCharacters((prev) => {
-      const next = prev.filter((c) => c.id !== characterId);
-      setSelectedCharacterId(next[0]?.id ?? null);
-      return next;
-    });
+    const nextCharacters = characters.filter((c) => c.id !== characterId);
+    setCharacters(nextCharacters);
+    setSelectedCharacterId((prevSelected) =>
+      prevSelected === characterId
+        ? (nextCharacters[0]?.id ?? null)
+        : prevSelected,
+    );
     setScenes((prev) =>
       prev.map((s) =>
         s.speakerCharacterId === characterId
@@ -513,6 +515,15 @@ export function StudioWorkspace({ initialData }: StudioWorkspaceProps) {
         }
       }
 
+      if (!initialData.publishEndpointReady) {
+        setNotice({
+          tone: "info",
+          message:
+            "Live .host publishing activates once the M3 publishing route is connected. All scenes and characters are saved.",
+        });
+        return;
+      }
+
       const res = await fetch("/api/publish", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -590,12 +601,14 @@ export function StudioWorkspace({ initialData }: StudioWorkspaceProps) {
             NOTICE_STYLES[notice.tone],
           ].join(" ")}
         >
-          <span className="min-w-0 break-words">{notice.message}</span>
+          <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+            {notice.message}
+          </span>
           <button
             type="button"
             aria-label="Dismiss notification"
             onClick={() => setNotice(null)}
-            className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-sm transition-colors duration-150 ease-editorial hover:bg-paper-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
+            className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-sm transition-colors duration-150 ease-editorial hover:bg-paper-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>

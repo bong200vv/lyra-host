@@ -147,40 +147,40 @@ export function AnimeStage({
 
       {/* Part 2: Darkroom Dialogue & Choice Deck */}
       {!compact ? (
-        <div className="border-t border-stage-border bg-stage-surface px-4 py-4 sm:px-6 sm:py-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="min-w-0 border-t border-stage-border bg-stage-surface px-4 py-4 sm:px-6 sm:py-5">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
               {scene.speakerName ? (
-                <span className="text-sm font-semibold text-stage-ink">
+                <span className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-sm font-semibold text-stage-ink">
                   {scene.speakerName}
                 </span>
               ) : null}
-              <span className="inline-flex items-center rounded-sm border border-stage-border bg-stage-ground px-2.5 py-1 text-xs font-medium capitalize text-stage-muted">
+              <span className="inline-flex shrink-0 items-center rounded-sm border border-stage-border bg-stage-ground px-2.5 py-1 text-xs font-medium capitalize text-stage-muted">
                 {scene.speakerEmotion}
               </span>
             </div>
 
             {scene.title ? (
-              <span className="min-w-0 truncate text-xs font-medium text-stage-muted">
+              <span className="min-w-0 max-w-full truncate text-xs font-medium text-stage-muted">
                 {scene.title}
               </span>
             ) : null}
           </div>
 
           {scene.narration ? (
-            <p className="mt-3 max-w-[70ch] text-sm leading-relaxed text-stage-muted">
+            <p className="mt-3 min-w-0 max-w-[70ch] break-words [overflow-wrap:anywhere] text-sm leading-relaxed text-stage-muted">
               {scene.narration}
             </p>
           ) : null}
 
           {scene.dialogue ? (
-            <p className="mt-2 max-w-[70ch] text-base leading-relaxed text-stage-ink">
+            <p className="mt-2 min-w-0 max-w-[70ch] break-words [overflow-wrap:anywhere] text-base leading-relaxed text-stage-ink">
               {scene.dialogue}
             </p>
           ) : null}
 
           {showCameraNote && scene.cameraNote ? (
-            <p className="mt-3 border-t border-stage-border pt-2.5 font-mono text-xs text-stage-muted">
+            <p className="mt-3 min-w-0 break-words [overflow-wrap:anywhere] border-t border-stage-border pt-2.5 font-mono text-xs text-stage-muted">
               Camera: {scene.cameraNote}
             </p>
           ) : null}
@@ -199,7 +199,9 @@ export function AnimeStage({
                     onClick={() => onChoiceSelect?.(choice)}
                     className="flex min-h-11 w-full items-center justify-between gap-3 rounded-md border border-stage-border bg-stage-ground px-4 py-2.5 text-left text-sm font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-vermilion hover:bg-vermilion hover:text-paper-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
                   >
-                    <span className="min-w-0 break-words">{choice.label}</span>
+                    <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+                      {choice.label}
+                    </span>
                     <ChevronRight
                       className="h-4 w-4 shrink-0"
                       aria-hidden="true"
@@ -210,12 +212,12 @@ export function AnimeStage({
             ) : (
               <ul
                 aria-label="Branching choices preview"
-                className="mt-4 flex flex-wrap gap-2 border-t border-stage-border pt-3"
+                className="mt-4 flex min-w-0 flex-wrap gap-2 border-t border-stage-border pt-3"
               >
                 {scene.choices.map((choice) => (
                   <li
                     key={choice.id}
-                    className="rounded-sm border border-stage-border bg-stage-ground px-3 py-1.5 text-xs font-medium text-stage-muted"
+                    className="max-w-full min-w-0 break-words [overflow-wrap:anywhere] rounded-sm border border-stage-border bg-stage-ground px-3 py-1.5 text-xs font-medium text-stage-muted"
                   >
                     {choice.label}
                   </li>

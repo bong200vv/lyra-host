@@ -287,7 +287,7 @@ export async function DELETE(
     const { project, role } = await requireProjectAccess(
       projectId,
       session.user.id,
-      "viewer",
+      "editor",
     );
 
     const canDelete =

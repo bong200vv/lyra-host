@@ -96,8 +96,8 @@ export function CharacterCodexDrawer({
             </p>
           ) : (
             characters.map((character) => (
-              <article key={character.id} className="py-5">
-                <div className="flex items-start gap-4">
+              <article key={character.id} className="min-w-0 py-5">
+                <div className="flex min-w-0 items-start gap-4">
                   <CharacterAvatar
                     character={character}
                     emotion={character.defaultEmotion}
@@ -108,16 +108,23 @@ export function CharacterCodexDrawer({
                       {character.name}
                     </h3>
                     {character.japaneseName ? (
-                      <p className="text-sm text-ink-secondary">
+                      <p className="min-w-0 break-words [overflow-wrap:anywhere] text-sm text-ink-secondary">
                         {character.japaneseName}
                       </p>
                     ) : null}
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2">
                       {character.epithet ? (
-                        <Badge tone="aizome">{character.epithet}</Badge>
+                        <Badge
+                          tone="aizome"
+                          className="min-w-0 max-w-full whitespace-normal break-words [overflow-wrap:anywhere] leading-snug"
+                        >
+                          <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+                            {character.epithet}
+                          </span>
+                        </Badge>
                       ) : null}
                       {character.role ? (
-                        <span className="text-xs font-medium text-ink-secondary">
+                        <span className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-xs font-medium text-ink-secondary">
                           {character.role}
                         </span>
                       ) : null}
@@ -126,7 +133,7 @@ export function CharacterCodexDrawer({
                 </div>
 
                 {character.bio ? (
-                  <p className="mt-3 break-words text-sm leading-relaxed text-ink-secondary">
+                  <p className="mt-3 min-w-0 break-words [overflow-wrap:anywhere] text-sm leading-relaxed text-ink-secondary">
                     {character.bio}
                   </p>
                 ) : null}
@@ -135,11 +142,11 @@ export function CharacterCodexDrawer({
                   <div className="mt-3 space-y-2">
                     {character.stats.map((stat, idx) => (
                       <div key={`${character.id}-stat-${idx}`}>
-                        <div className="mb-1 flex items-center justify-between text-xs">
-                          <span className="font-medium text-ink-secondary">
+                        <div className="mb-1 flex min-w-0 items-center justify-between gap-2 text-xs">
+                          <span className="min-w-0 break-words [overflow-wrap:anywhere] font-medium text-ink-secondary">
                             {stat.label}
                           </span>
-                          <span className="font-semibold tabular-nums text-ink-primary">
+                          <span className="shrink-0 font-semibold tabular-nums text-ink-primary">
                             {stat.value}
                           </span>
                         </div>

@@ -108,6 +108,7 @@ export interface StudioInitialData {
   role: WorkspaceRole;
   canEdit: boolean;
   hostBaseDomain: string;
+  publishEndpointReady: boolean;
 }
 
 export const FORMAT_OPTIONS: readonly {

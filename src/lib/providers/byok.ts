@@ -4,7 +4,11 @@ import {
   buildUserPrompt,
   parseAndValidateDraft,
 } from "./schemas";
-import { assertSafeExternalUrl, type DnsLookupFn } from "./ssrf";
+import {
+  assertSafeExternalUrl,
+  type DnsLookupFn,
+  type SsrfGuardDeps,
+} from "./ssrf";
 import {
   ProviderError,
   type ByokOverrideConfig,
@@ -30,6 +34,23 @@ export function resolveByokTargetUrl(endpoint: string): string {
     parsed.pathname = `${cleanPath}/chat/completions`;
   }
   return parsed.toString();
+}
+
+/**
+ * Validates the BYOK endpoint URL against SSRF rules once (single DNS lookup)
+ * and resolves the OpenAI-compatible completions pathname on the validated origin.
+ */
+export async function validateAndResolveByokTargetUrl(
+  endpoint: string,
+  deps?: SsrfGuardDeps,
+): Promise<URL> {
+  const safeBase = await assertSafeExternalUrl(endpoint, deps);
+  const target = new URL(safeBase.toString());
+  const cleanPath = target.pathname.replace(/\/+$/, "");
+  if (cleanPath === "" || cleanPath === "/v1") {
+    target.pathname = `${cleanPath}/chat/completions`;
+  }
+  return target;
 }
 
 async function readBoundedResponseText(
@@ -157,10 +178,8 @@ export class ByokProvider implements CreativeProvider {
       );
     }
 
-    // Validate SSRF on raw endpoint first (before path normalization) and resolved target URL
-    await assertSafeExternalUrl(cfg.endpoint, { lookup: this.lookup });
-    const targetUrlString = resolveByokTargetUrl(cfg.endpoint);
-    const safeUrl = await assertSafeExternalUrl(targetUrlString, {
+    // Validate SSRF once on the endpoint origin before resolving completions pathname
+    const safeUrl = await validateAndResolveByokTargetUrl(cfg.endpoint, {
       lookup: this.lookup,
     });
 

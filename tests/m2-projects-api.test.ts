@@ -40,6 +40,7 @@ import {
   workspaces,
 } from "@/db/schema";
 import { seedDatabase } from "@/db/seed";
+import { parseAndValidateDraft } from "@/lib/providers";
 import {
   createIsolatedTestDb,
   extractCookieHeader,
@@ -410,6 +411,99 @@ describe("F09 Project, Scene, Character, Duplicate & Fork CRUD APIs", () => {
         )
       ).status,
     ).toBe(200);
+  });
+
+  it("blocks a demoted viewer from patching or deleting a project they previously authored (FIX-1 regression)", async () => {
+    const owner = await signupUser("demote-owner@lyra.host", "Demote Owner");
+    const member = await signupUser("demote-member@lyra.host", "Demote Member");
+
+    const db = getDb();
+    db.update(workspaces)
+      .set({ plan: "team" })
+      .where(eq(workspaces.id, owner.workspaceId))
+      .run();
+
+    // Invite member as editor
+    db.insert(workspaceMembers)
+      .values({
+        id: "mem_demote_author",
+        workspaceId: owner.workspaceId,
+        userId: member.userId,
+        role: "editor",
+        invitedEmail: "demote-member@lyra.host",
+        createdAt: new Date().toISOString(),
+      })
+      .run();
+
+    // Editor creates a project (becomes project.authorId)
+    const createdRes = await createProjectRoute(
+      makeJsonRequest(
+        "http://localhost:3000/api/projects",
+        "POST",
+        {
+          workspaceId: owner.workspaceId,
+          title: "Authored Before Demotion",
+        },
+        member.cookie,
+      ),
+    );
+    expect(createdRes.status).toBe(201);
+    const projectId = (
+      (await createdRes.json()) as { project: { id: string } }
+    ).project.id;
+
+    // Owner demotes member from editor -> viewer
+    db.update(workspaceMembers)
+      .set({ role: "viewer" })
+      .where(eq(workspaceMembers.id, "mem_demote_author"))
+      .run();
+
+    // Demoted viewer CANNOT PATCH
+    const patchRes = await patchProjectRoute(
+      makeJsonRequest(
+        `http://localhost:3000/api/projects/${projectId}`,
+        "PATCH",
+        { title: "Unauthorized Edit" },
+        member.cookie,
+      ),
+      { params: Promise.resolve({ projectId }) },
+    );
+    expect(patchRes.status).toBe(403);
+    expect(((await patchRes.json()) as { code: string }).code).toBe(
+      "INSUFFICIENT_ROLE",
+    );
+
+    // Demoted viewer CANNOT DELETE even though project.authorId === member.userId
+    const delRes = await deleteProjectRoute(
+      makeJsonRequest(
+        `http://localhost:3000/api/projects/${projectId}`,
+        "DELETE",
+        undefined,
+        member.cookie,
+      ),
+      { params: Promise.resolve({ projectId }) },
+    );
+    expect(delRes.status).toBe(403);
+    expect(((await delRes.json()) as { code: string }).code).toBe(
+      "INSUFFICIENT_ROLE",
+    );
+
+    // Project must remain intact in DB and readable
+    const getRes = await getProjectRoute(
+      makeJsonRequest(
+        `http://localhost:3000/api/projects/${projectId}`,
+        "GET",
+        undefined,
+        owner.cookie,
+      ),
+      { params: Promise.resolve({ projectId }) },
+    );
+    expect(getRes.status).toBe(200);
+    const intact = (await getRes.json()) as {
+      project: { id: string; title: string };
+    };
+    expect(intact.project.id).toBe(projectId);
+    expect(intact.project.title).toBe("Authored Before Demotion");
   });
 
   it("enforces Free-plan maxProjects (402) and privateVisibility gating (403)", async () => {
@@ -940,5 +1034,60 @@ describe("F09 Project, Scene, Character, Duplicate & Fork CRUD APIs", () => {
       }
     ).scenes;
     expect(scenesList.find((x) => x.id === s1)?.speakerCharacterId).toBeNull();
+
+    // F08 -> F09 integration: AI character_concept draft with rgb/oklch/#rrggbbaa/#abc passes POST /characters (201)
+    const aiDraft = parseAndValidateDraft(
+      "character_concept",
+      JSON.stringify({
+        mode: "character_concept",
+        name: "Aoi Mizuki",
+        epithet: "Tide Watcher",
+        japaneseName: "水木 葵",
+        role: "Navigator",
+        bio: "Maps coastal currents by lantern light.",
+        hairStyle: "ponytail",
+        hairColor: "rgb(31, 36, 48)",
+        eyeColor: "#1a9",
+        accentColor: "oklch(0.52 0.21 27)",
+        outfitStyle: "aviator",
+        defaultEmotion: "determined",
+        stats: [{ label: "Navigation", value: 91 }],
+      }),
+      "bedrock",
+    );
+    expect(aiDraft.mode).toBe("character_concept");
+    if (aiDraft.mode === "character_concept") {
+      const fromAiRes = await createCharacterRoute(
+        makeJsonRequest(
+          `http://localhost:3000/api/projects/${p1.project.id}/characters`,
+          "POST",
+          {
+            name: aiDraft.name,
+            epithet: aiDraft.epithet,
+            japaneseName: aiDraft.japaneseName,
+            role: aiDraft.role,
+            bio: aiDraft.bio,
+            hairStyle: aiDraft.hairStyle,
+            hairColor: aiDraft.hairColor,
+            eyeColor: aiDraft.eyeColor,
+            accentColor: aiDraft.accentColor,
+            outfitStyle: aiDraft.outfitStyle,
+            defaultEmotion: aiDraft.defaultEmotion,
+            stats: aiDraft.stats,
+          },
+          user.cookie,
+        ),
+        { params: Promise.resolve({ projectId: p1.project.id }) },
+      );
+      expect(fromAiRes.status).toBe(201);
+      const savedAiChar = (
+        (await fromAiRes.json()) as {
+          character: { hairColor: string; eyeColor: string; accentColor: string };
+        }
+      ).character;
+      expect(savedAiChar.hairColor).toBe("#1f2430");
+      expect(savedAiChar.eyeColor).toBe("#11aa99");
+      expect(savedAiChar.accentColor).toBe("#c50516");
+    }
   });
 });

@@ -75,7 +75,7 @@ export function SceneTimelineRail({
               <li
                 key={scene.id}
                 className={[
-                  "transition-colors duration-150 ease-editorial",
+                  "min-w-0 transition-colors duration-150 ease-editorial",
                   isActive
                     ? "bg-aizome-soft"
                     : "bg-paper-elevated hover:bg-paper-subtle",
@@ -177,8 +177,8 @@ export function SceneTimelineRail({
                 ) : null}
 
                 {canEdit && isConfirming ? (
-                  <div className="space-y-2 bg-status-danger-soft px-4 py-3">
-                    <p className="text-xs font-semibold text-status-danger">
+                  <div className="min-w-0 space-y-2 bg-status-danger-soft px-4 py-3">
+                    <p className="min-w-0 break-words [overflow-wrap:anywhere] text-xs font-semibold text-status-danger">
                       Delete &ldquo;{scene.title}&rdquo;? Linked choices will reset.
                     </p>
                     <div className="flex flex-wrap items-center gap-2">

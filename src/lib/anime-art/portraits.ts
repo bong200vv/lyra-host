@@ -11,6 +11,7 @@ import {
   escapeXml,
   makeDeterministicId,
   sanitizeColor,
+  sanitizeXmlText,
   shiftHexLuminance,
 } from "./sanitize";
 
@@ -299,7 +300,11 @@ export function renderCharacterPortraitSvg(
   const accentDark = shiftHexLuminance(accentColor, -0.32, "#c50516");
   const accentLit = shiftHexLuminance(accentColor, 0.28, "#c50516");
 
-  const rawName = (character.name || "Character").trim().slice(0, 80) || "Character";
+  const cleanedName = sanitizeXmlText(
+    typeof character?.name === "string" ? character.name : "",
+    80,
+  );
+  const rawName = cleanedName.length > 0 ? cleanedName : "Character";
   const ink = "#161b26";
   const withPlate = Boolean(options?.withBackdropPlate);
   const id = makeDeterministicId(
