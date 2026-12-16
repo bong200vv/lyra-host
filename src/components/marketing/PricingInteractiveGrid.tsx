@@ -4,7 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
-import type { BillingUsageSummary } from "@/app/api/billing/service";
+import type {
+  BillingSummaryPayload,
+  BillingUsageSummary,
+} from "@/app/api/billing/service";
+import {
+  getRecentWorkspaceBillingUpdate,
+  isTimestampStrictlyNewer,
+  recordWorkspaceBillingUpdate,
+  subscribeWorkspaceBillingUpdates,
+} from "@/components/dashboard/billing-sync";
 import { Badge } from "@/components/ui/Badge";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { formatBytes } from "@/lib/plans";
@@ -12,7 +21,12 @@ import type { PlanConfig, PlanId } from "@/lib/types";
 
 export interface PricingInteractiveGridProps {
   plans: PlanConfig[];
-  workspace: { id: string; name: string; plan: PlanId } | null;
+  workspace: {
+    id: string;
+    name: string;
+    plan: PlanId;
+    updatedAt?: string;
+  } | null;
   canManageBilling: boolean;
   initialUsage?: BillingUsageSummary | null;
 }
@@ -32,9 +46,11 @@ export function PricingInteractiveGrid({
 }: PricingInteractiveGridProps) {
   const router = useRouter();
   const unmountedRef = useRef(false);
-  const [currentPlan, setCurrentPlan] = useState<PlanId | null>(
-    workspace?.plan ?? null,
-  );
+  const workspaceId = workspace?.id ?? null;
+  const workspacePlan = workspace?.plan ?? null;
+  const workspaceUpdatedAt = workspace?.updatedAt ?? null;
+  const currentUpdatedAtRef = useRef<string | null>(workspaceUpdatedAt);
+  const [currentPlan, setCurrentPlan] = useState<PlanId | null>(workspacePlan);
   const [updatingPlan, setUpdatingPlan] = useState<PlanId | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -47,8 +63,50 @@ export function PricingInteractiveGrid({
   }, []);
 
   useEffect(() => {
-    setCurrentPlan(workspace?.plan ?? null);
-  }, [workspace?.id, workspace?.plan]);
+    if (!workspaceId || !workspacePlan) {
+      currentUpdatedAtRef.current = null;
+      setCurrentPlan(null);
+      return;
+    }
+
+    const cached = getRecentWorkspaceBillingUpdate(workspaceId);
+    if (
+      cached &&
+      (!workspaceUpdatedAt ||
+        isTimestampStrictlyNewer(
+          cached.workspace.updatedAt,
+          workspaceUpdatedAt,
+        ))
+    ) {
+      currentUpdatedAtRef.current = cached.workspace.updatedAt;
+      setCurrentPlan(cached.plan);
+    } else {
+      currentUpdatedAtRef.current = workspaceUpdatedAt;
+      setCurrentPlan(workspacePlan);
+    }
+  }, [workspaceId, workspacePlan, workspaceUpdatedAt]);
+
+  useEffect(() => {
+    if (!workspaceId) {
+      return;
+    }
+    return subscribeWorkspaceBillingUpdates((updatedBilling) => {
+      if (
+        unmountedRef.current ||
+        updatedBilling.workspace.id !== workspaceId
+      ) {
+        return;
+      }
+      const baseline = currentUpdatedAtRef.current;
+      if (
+        !baseline ||
+        isTimestampStrictlyNewer(updatedBilling.workspace.updatedAt, baseline)
+      ) {
+        currentUpdatedAtRef.current = updatedBilling.workspace.updatedAt;
+        setCurrentPlan(updatedBilling.plan);
+      }
+    });
+  }, [workspaceId]);
 
   async function handlePlanChange(targetPlan: PlanId) {
     if (!workspace || !canManageBilling || updatingPlan) {
@@ -68,16 +126,28 @@ export function PricingInteractiveGrid({
           plan: targetPlan,
         }),
       });
-      if (unmountedRef.current) {
-        return;
+
+      const data = (await res.json().catch(() => null)) as
+        | (Partial<BillingSummaryPayload> & {
+            previousPlan?: PlanId;
+            error?: string;
+          })
+        | null;
+
+      if (
+        res.ok &&
+        data?.workspace?.id &&
+        data.plan &&
+        data.planConfig &&
+        data.limits &&
+        data.usage &&
+        data.quotas &&
+        Array.isArray(data.availablePlans) &&
+        typeof data.spendingCapCents === "number"
+      ) {
+        recordWorkspaceBillingUpdate(data as BillingSummaryPayload);
       }
 
-      const data = (await res.json().catch(() => null)) as {
-        plan?: PlanId;
-        planConfig?: PlanConfig;
-        usage?: BillingUsageSummary;
-        error?: string;
-      } | null;
       if (unmountedRef.current) {
         return;
       }
@@ -89,6 +159,9 @@ export function PricingInteractiveGrid({
         return;
       }
 
+      if (data.workspace?.updatedAt) {
+        currentUpdatedAtRef.current = data.workspace.updatedAt;
+      }
       setCurrentPlan(data.plan);
       const projectsCount =
         data.usage?.projectsCount ?? initialUsage?.projectsCount ?? 0;

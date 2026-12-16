@@ -22,8 +22,19 @@ import { BillingPlansTab } from "./BillingPlansTab";
 import { ProfileSettingsTab } from "./ProfileSettingsTab";
 import { WorkspaceTeamTab } from "./WorkspaceTeamTab";
 import {
+  applyBillingToWorkspaceSummary,
+  getAllRecentWorkspaceBillingUpdates,
+  getRecentWorkspaceBillingUpdate,
+  pruneStaleWorkspaceBillingEntries,
+  reconcileBillingSnapshot,
+  reconcileServerBillingCache,
+  subscribeWorkspaceBillingUpdates,
+} from "./billing-sync";
+import {
   ROLE_LABELS,
   buildSettingsSearchParams,
+  isHashOnlyUrlChange,
+  isSameOriginNavigationClick,
   normalizeSettingsTab,
   readApiError,
   resolveSettingsWorkspaceFromUrl,
@@ -70,6 +81,8 @@ export function SettingsClient({
     initialWorkspaces,
     initialActiveWorkspaceId,
   );
+  const hasPendingUrlWorkspaceMismatch =
+    initialUrlWorkspace.workspaceId !== initialActiveWorkspaceId;
 
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const syncedInitialWorkspaceIdRef = useRef(initialActiveWorkspaceId);
@@ -84,6 +97,7 @@ export function SettingsClient({
   const activeTabRef = useRef<SettingsTabId>(urlTab);
   const actionInFlightRef = useRef(false);
   const passwordActionInFlightRef = useRef(false);
+  const passwordActionNavIntentRef = useRef(0);
   const pendingTabSyncRef = useRef(false);
   const switchingWorkspaceRef = useRef(false);
   const workspaceSwitchSeqRef = useRef(0);
@@ -92,6 +106,8 @@ export function SettingsClient({
   const ownReplaceSearchesRef = useRef<Set<string>>(new Set());
   const lastCommittedSearchRef = useRef(searchParamsString);
   const serverPropsCommitCountRef = useRef(0);
+  const navigationIntentSeqRef = useRef(0);
+  const lastWindowHrefRef = useRef("");
   const actionCommitResolverRef = useRef<(() => void) | null>(null);
 
   const [user, setUser] = useState<PublicUser>(initialUser);
@@ -100,12 +116,15 @@ export function SettingsClient({
   const [activeWorkspaceId, setActiveWorkspaceId] = useState(
     initialUrlWorkspace.workspaceId,
   );
-  const [members, setMembers] =
-    useState<WorkspaceMemberWithUser[]>(initialMembers);
+  const [members, setMembers] = useState<WorkspaceMemberWithUser[]>(
+    hasPendingUrlWorkspaceMismatch ? [] : initialMembers,
+  );
   const [billing, setBilling] =
     useState<BillingSummaryPayload>(initialBilling);
   const [activeTab, setActiveTab] = useState<SettingsTabId>(urlTab);
-  const [loadingWorkspaceData, setLoadingWorkspaceData] = useState(false);
+  const [loadingWorkspaceData, setLoadingWorkspaceData] = useState(
+    hasPendingUrlWorkspaceMismatch,
+  );
   const [switchingWorkspace, setSwitchingWorkspace] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
@@ -124,6 +143,73 @@ export function SettingsClient({
       }
       ownReplaceSearchesRef.current.add(nextSearch);
       window.history.replaceState(null, "", nextUrl);
+      lastWindowHrefRef.current = window.location.href;
+    },
+    [],
+  );
+
+  const reconcileWorkspacesWithBillingCache = useCallback(
+    (list: WorkspaceWithCounts[]): WorkspaceWithCounts[] => {
+      pruneStaleWorkspaceBillingEntries(list);
+      return list.map((ws) => {
+        const cached = getRecentWorkspaceBillingUpdate(ws.id);
+        if (!cached) {
+          return ws;
+        }
+        const updated = applyBillingToWorkspaceSummary(ws, cached);
+        if (updated === ws) {
+          return ws;
+        }
+        return {
+          ...updated,
+          planLimits: cached.planConfig,
+        };
+      });
+    },
+    [],
+  );
+
+  const applyCachedBillingToSettings = useCallback(
+    (incoming?: BillingSummaryPayload) => {
+      const updates = incoming
+        ? [incoming]
+        : getAllRecentWorkspaceBillingUpdates();
+      if (updates.length === 0) {
+        return;
+      }
+      const byId = new Map(updates.map((item) => [item.workspace.id, item]));
+
+      setWorkspaces((prev) => {
+        let changed = false;
+        const next = prev.map((ws) => {
+          const cached = byId.get(ws.id);
+          if (!cached) {
+            return ws;
+          }
+          const updatedSummary = applyBillingToWorkspaceSummary(ws, cached);
+          if (updatedSummary === ws) {
+            return ws;
+          }
+          changed = true;
+          return {
+            ...updatedSummary,
+            planLimits: cached.planConfig,
+          };
+        });
+        if (!changed) {
+          return prev;
+        }
+        workspacesRef.current = next;
+        return next;
+      });
+
+      setBilling((prev) => {
+        const cached = byId.get(prev.workspace.id);
+        if (!cached) {
+          return prev;
+        }
+        return reconcileBillingSnapshot(prev, cached);
+      });
     },
     [],
   );
@@ -131,8 +217,15 @@ export function SettingsClient({
   const handlePasswordActionStateChange = useCallback(
     (busy: boolean) => {
       passwordActionInFlightRef.current = busy;
+      if (busy) {
+        passwordActionNavIntentRef.current = navigationIntentSeqRef.current;
+        return;
+      }
+      if (navigationIntentSeqRef.current !== passwordActionNavIntentRef.current) {
+        pendingTabSyncRef.current = false;
+        return;
+      }
       if (
-        !busy &&
         !actionInFlightRef.current &&
         !unmountedRef.current &&
         pendingTabSyncRef.current
@@ -179,8 +272,11 @@ export function SettingsClient({
         if (controller.signal.aborted) {
           return;
         }
-        workspacesRef.current = wsData.workspaces;
-        setWorkspaces(wsData.workspaces);
+        const reconciledWorkspaces = reconcileWorkspacesWithBillingCache(
+          wsData.workspaces,
+        );
+        workspacesRef.current = reconciledWorkspaces;
+        setWorkspaces(reconciledWorkspaces);
       }
 
       if (membersRes.ok) {
@@ -208,7 +304,11 @@ export function SettingsClient({
         if (controller.signal.aborted) {
           return;
         }
-        setBilling(billData);
+        const reconciledBilling = reconcileBillingSnapshot(
+          reconcileServerBillingCache(billData),
+          getRecentWorkspaceBillingUpdate(billData.workspace.id),
+        );
+        setBilling(reconciledBilling);
       }
     } catch (err) {
       if (
@@ -226,7 +326,7 @@ export function SettingsClient({
         setLoadingWorkspaceData(false);
       }
     }
-  }, []);
+  }, [reconcileWorkspacesWithBillingCache]);
 
   const reconcileUnknownUrlWorkspace = useCallback(
     async (candidateWorkspaceId: string) => {
@@ -252,10 +352,13 @@ export function SettingsClient({
         if (controller.signal.aborted) {
           return;
         }
-        workspacesRef.current = wsData.workspaces;
-        setWorkspaces(wsData.workspaces);
+        const reconciledWorkspaces = reconcileWorkspacesWithBillingCache(
+          wsData.workspaces,
+        );
+        workspacesRef.current = reconciledWorkspaces;
+        setWorkspaces(reconciledWorkspaces);
 
-        const matched = wsData.workspaces.find(
+        const matched = reconciledWorkspaces.find(
           (ws) => ws.id === candidateWorkspaceId,
         );
         if (!matched) {
@@ -267,6 +370,9 @@ export function SettingsClient({
         attemptedUnknownUrlWsRef.current = null;
         activeWorkspaceIdRef.current = matched.id;
         setActiveWorkspaceId(matched.id);
+        if (syncedDetailsWorkspaceIdRef.current !== matched.id) {
+          setMembers([]);
+        }
 
         const [membersRes, billingRes] = await Promise.all([
           fetch(
@@ -307,7 +413,11 @@ export function SettingsClient({
           if (controller.signal.aborted) {
             return;
           }
-          setBilling(billData);
+          const reconciledBilling = reconcileBillingSnapshot(
+            reconcileServerBillingCache(billData),
+            getRecentWorkspaceBillingUpdate(billData.workspace.id),
+          );
+          setBilling(reconciledBilling);
         }
       } catch (err) {
         if (
@@ -328,7 +438,7 @@ export function SettingsClient({
         }
       }
     },
-    [],
+    [reconcileWorkspacesWithBillingCache],
   );
 
   // Effect 0: Keep workspacesRef synced on commit
@@ -336,11 +446,76 @@ export function SettingsClient({
     workspacesRef.current = workspaces;
   }, [workspaces]);
 
-  // Effect 1: Mount/unmount & Strict Mode cleanup
+  // Effect 1: Mount/unmount, Strict Mode cleanup, and capture-phase SPA navigation intent guard
   useEffect(() => {
     unmountedRef.current = false;
+    lastWindowHrefRef.current = window.location.href;
+
+    const markNavigationIntent = () => {
+      navigationIntentSeqRef.current += 1;
+      pendingTabSyncRef.current = false;
+      const resolve = actionCommitResolverRef.current;
+      if (resolve) {
+        actionCommitResolverRef.current = null;
+        resolve();
+      }
+    };
+
+    const handleDocumentClickCapture = (event: MouseEvent) => {
+      lastWindowHrefRef.current = window.location.href;
+      if (event.defaultPrevented) {
+        return;
+      }
+      const rawTarget = event.target;
+      const targetEl =
+        rawTarget instanceof Element
+          ? rawTarget
+          : rawTarget instanceof Node
+            ? rawTarget.parentElement
+            : null;
+      const anchor = targetEl?.closest("a[href]") ?? null;
+      if (!anchor) {
+        return;
+      }
+      if (
+        isSameOriginNavigationClick(
+          {
+            hrefAttr: anchor.getAttribute("href"),
+            targetAttr: anchor.getAttribute("target"),
+            hasDownload: anchor.hasAttribute("download"),
+            button: event.button,
+            metaKey: event.metaKey,
+            ctrlKey: event.ctrlKey,
+            shiftKey: event.shiftKey,
+            altKey: event.altKey,
+          },
+          window.location.href,
+        )
+      ) {
+        markNavigationIntent();
+      }
+    };
+
+    const handlePopState = (event: PopStateEvent) => {
+      const prevHref = lastWindowHrefRef.current;
+      const nextHref = window.location.href;
+      lastWindowHrefRef.current = nextHref;
+      if (
+        !event.state ||
+        (prevHref && isHashOnlyUrlChange(prevHref, nextHref))
+      ) {
+        return;
+      }
+      markNavigationIntent();
+    };
+
+    document.addEventListener("click", handleDocumentClickCapture, true);
+    window.addEventListener("popstate", handlePopState, true);
+
     return () => {
       unmountedRef.current = true;
+      document.removeEventListener("click", handleDocumentClickCapture, true);
+      window.removeEventListener("popstate", handlePopState, true);
       actionCommitResolverRef.current?.();
       actionCommitResolverRef.current = null;
       loadAbortRef.current?.abort();
@@ -366,6 +541,9 @@ export function SettingsClient({
 
   // Effect 2: Reactive URL -> Tab sync (S-3 / R8 / D4 / popstate / external nav)
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      lastWindowHrefRef.current = window.location.href;
+    }
     const prevSearch = lastCommittedSearchRef.current;
     const isOwnEcho = ownReplaceSearchesRef.current.has(searchParamsString);
     if (isOwnEcho) {
@@ -433,13 +611,19 @@ export function SettingsClient({
       loadAbortRef.current?.abort();
       loadAbortRef.current = null;
       setLoadingWorkspaceData(false);
+      const reconciledWorkspaces =
+        reconcileWorkspacesWithBillingCache(initialWorkspaces);
+      const reconciledBilling = reconcileBillingSnapshot(
+        reconcileServerBillingCache(initialBilling),
+        getRecentWorkspaceBillingUpdate(initialBilling.workspace.id),
+      );
       activeWorkspaceIdRef.current = initialActiveWorkspaceId;
       syncedDetailsWorkspaceIdRef.current = initialActiveWorkspaceId;
-      workspacesRef.current = initialWorkspaces;
+      workspacesRef.current = reconciledWorkspaces;
       setActiveWorkspaceId(initialActiveWorkspaceId);
-      setWorkspaces(initialWorkspaces);
+      setWorkspaces(reconciledWorkspaces);
       setMembers(initialMembers);
-      setBilling(initialBilling);
+      setBilling(reconciledBilling);
     }
   }, [
     initialActiveWorkspaceId,
@@ -447,6 +631,7 @@ export function SettingsClient({
     initialMembers,
     initialBilling,
     urlWsId,
+    reconcileWorkspacesWithBillingCache,
   ]);
 
   // Effect 4: Reactive URL -> Workspace sync (R6-Settings Browser Back & popstate)
@@ -484,6 +669,10 @@ export function SettingsClient({
       ) {
         activeWorkspaceIdRef.current = resolved.workspaceId;
         setActiveWorkspaceId(resolved.workspaceId);
+        if (syncedDetailsWorkspaceIdRef.current !== resolved.workspaceId) {
+          setMembers([]);
+          setLoadingWorkspaceData(true);
+        }
         void loadWorkspaceDetails(resolved.workspaceId);
       }
       return;
@@ -497,6 +686,23 @@ export function SettingsClient({
       void reconcileUnknownUrlWorkspace(resolved.requestedWorkspaceId);
     }
   }, [urlWsId, loadWorkspaceDetails, reconcileUnknownUrlWorkspace]);
+
+  // Post-Effect-4a: Live subscription to cross-page billing updates (M4-I5-C3)
+  useEffect(() => {
+    return subscribeWorkspaceBillingUpdates((updatedBilling) => {
+      if (unmountedRef.current) {
+        return;
+      }
+      applyCachedBillingToSettings(updatedBilling);
+    });
+  }, [applyCachedBillingToSettings]);
+
+  // Post-Effect-4b: Reconcile cached cross-page billing on mount / initial props change (M4-I5-C3)
+  useEffect(() => {
+    reconcileServerBillingCache(initialBilling);
+    pruneStaleWorkspaceBillingEntries(initialWorkspaces);
+    applyCachedBillingToSettings();
+  }, [initialBilling, initialWorkspaces, applyCachedBillingToSettings]);
 
   const activeWorkspace =
     workspaces.find((ws) => ws.id === activeWorkspaceId) ?? workspaces[0];
@@ -528,13 +734,21 @@ export function SettingsClient({
     setSwitchingWorkspace(true);
     setGlobalError(null);
 
+    const commitsBeforeAction = serverPropsCommitCountRef.current;
+    const navIntentBeforeAction = navigationIntentSeqRef.current;
+
     const flushPendingTabAfterFailedAction = async () => {
       // Wait one macrotask so Next.js 15 finishes clearing ACTION_SERVER_ACTION
       // from actionQueue.pending before replaceState dispatches ACTION_RESTORE.
       await new Promise<void>((resolve) => {
         setTimeout(resolve, 0);
       });
-      if (switchSeq !== workspaceSwitchSeqRef.current || unmountedRef.current) {
+      if (
+        switchSeq !== workspaceSwitchSeqRef.current ||
+        unmountedRef.current ||
+        navigationIntentSeqRef.current !== navIntentBeforeAction
+      ) {
+        pendingTabSyncRef.current = false;
         return;
       }
       actionInFlightRef.current = false;
@@ -547,11 +761,14 @@ export function SettingsClient({
       }
     };
 
-    const commitsBeforeAction = serverPropsCommitCountRef.current;
-
     try {
       const result = await setActiveWorkspaceAction(nextWorkspaceId);
-      if (switchSeq !== workspaceSwitchSeqRef.current || unmountedRef.current) {
+      if (
+        switchSeq !== workspaceSwitchSeqRef.current ||
+        unmountedRef.current ||
+        navigationIntentSeqRef.current !== navIntentBeforeAction
+      ) {
+        pendingTabSyncRef.current = false;
         return false;
       }
 
@@ -561,14 +778,13 @@ export function SettingsClient({
         return false;
       }
 
-      activeWorkspaceIdRef.current = nextWorkspaceId;
-      setActiveWorkspaceId(nextWorkspaceId);
-
       // Wait until Next.js commits the cookie-revalidated RSC Flight response
       // (so HistoryUpdater's useInsertionEffect writes the new cache-matching
       // __PRIVATE_NEXTJS_INTERNALS_TREE into window.history.state) before
       // replaceState dispatches ACTION_RESTORE; prevents cache-miss lazyData
-      // suspension on subsequent Browser Back.
+      // suspension on subsequent Browser Back. If a preempting <Link> or
+      // popstate discarded the Server Action, serverPropsCommitCountRef never
+      // increments (or navigationIntentSeqRef advances), so abort cleanly.
       if (serverPropsCommitCountRef.current === commitsBeforeAction) {
         await new Promise<void>((resolve) => {
           let settled = false;
@@ -583,16 +799,39 @@ export function SettingsClient({
             }
             resolve();
           };
-          const fallbackTimer = setTimeout(done, 150);
+          const fallbackTimer = setTimeout(done, 350);
           actionCommitResolverRef.current = done;
         });
+      }
+      if (
+        switchSeq !== workspaceSwitchSeqRef.current ||
+        unmountedRef.current ||
+        navigationIntentSeqRef.current !== navIntentBeforeAction ||
+        serverPropsCommitCountRef.current === commitsBeforeAction
+      ) {
+        pendingTabSyncRef.current = false;
+        return false;
       }
       await new Promise<void>((resolve) => {
         setTimeout(resolve, 0);
       });
-      if (switchSeq !== workspaceSwitchSeqRef.current || unmountedRef.current) {
+      if (
+        switchSeq !== workspaceSwitchSeqRef.current ||
+        unmountedRef.current ||
+        navigationIntentSeqRef.current !== navIntentBeforeAction ||
+        serverPropsCommitCountRef.current === commitsBeforeAction
+      ) {
+        pendingTabSyncRef.current = false;
         return false;
       }
+
+      activeWorkspaceIdRef.current = nextWorkspaceId;
+      setActiveWorkspaceId(nextWorkspaceId);
+      if (syncedDetailsWorkspaceIdRef.current !== nextWorkspaceId) {
+        setMembers([]);
+        setLoadingWorkspaceData(true);
+      }
+
       actionInFlightRef.current = false;
       if (passwordActionInFlightRef.current) {
         pendingTabSyncRef.current = true;
@@ -605,10 +844,17 @@ export function SettingsClient({
       // loadWorkspaceDetails sync the address bar immediately.
       await loadWorkspaceDetails(nextWorkspaceId);
       return (
-        switchSeq === workspaceSwitchSeqRef.current && !unmountedRef.current
+        switchSeq === workspaceSwitchSeqRef.current &&
+        !unmountedRef.current &&
+        navigationIntentSeqRef.current === navIntentBeforeAction
       );
     } catch {
-      if (switchSeq !== workspaceSwitchSeqRef.current || unmountedRef.current) {
+      if (
+        switchSeq !== workspaceSwitchSeqRef.current ||
+        unmountedRef.current ||
+        navigationIntentSeqRef.current !== navIntentBeforeAction
+      ) {
+        pendingTabSyncRef.current = false;
         return false;
       }
       setGlobalError("Network error while switching workspaces.");
@@ -618,7 +864,9 @@ export function SettingsClient({
       if (switchSeq === workspaceSwitchSeqRef.current) {
         actionInFlightRef.current = false;
         switchingWorkspaceRef.current = false;
-        setSwitchingWorkspace(false);
+        if (!unmountedRef.current) {
+          setSwitchingWorkspace(false);
+        }
       }
     }
   }
@@ -673,6 +921,7 @@ export function SettingsClient({
               ...ws,
               plan: nextBilling.plan,
               spendingCapCents: nextBilling.spendingCapCents,
+              updatedAt: nextBilling.workspace.updatedAt,
               planLimits: nextBilling.planConfig,
             }
           : ws,
@@ -816,6 +1065,13 @@ export function SettingsClient({
         {activeTab === "billing" ? (
           <BillingPlansTab
             billing={billing}
+            workspaceName={activeWorkspace.name}
+            loadingBilling={billing.workspace.id !== activeWorkspace.id}
+            billingLoadFailed={
+              billing.workspace.id !== activeWorkspace.id &&
+              !loadingWorkspaceData &&
+              !switchingWorkspace
+            }
             switchingWorkspace={
               switchingWorkspace ||
               loadingWorkspaceData ||

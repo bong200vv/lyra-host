@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Menu, X } from "lucide-react";
+import { clearWorkspaceBillingCache } from "@/components/dashboard/billing-sync";
 import { Button, buttonClasses } from "@/components/ui/Button";
 
 export interface MarketingHeaderNavUser {
@@ -66,6 +67,7 @@ export function MarketingHeaderNav({
     setSigningOut(true);
     try {
       await fetch("/api/auth/logout", { method: "POST" });
+      clearWorkspaceBillingCache();
       setMenuOpen(false);
       router.push("/");
       router.refresh();

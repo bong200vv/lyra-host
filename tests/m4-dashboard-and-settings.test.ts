@@ -21,6 +21,22 @@ import {
   PATCH as memberPATCH,
 } from "@/app/api/workspaces/[id]/members/[memberId]/route";
 import { POST as createWorkspacePOST } from "@/app/api/workspaces/route";
+import type { BillingSummaryPayload } from "@/app/api/billing/service";
+import {
+  MAX_BILLING_CACHE_ENTRIES,
+  applyBillingToWorkspaceSummary,
+  clearWorkspaceBillingCache,
+  createWorkspaceBillingSyncStore,
+  getAllRecentWorkspaceBillingUpdates,
+  getRecentWorkspaceBillingUpdate,
+  isBillingSnapshotNewer,
+  isTimestampStrictlyNewer,
+  pruneStaleWorkspaceBillingEntries,
+  reconcileBillingSnapshot,
+  reconcileServerBillingCache,
+  recordWorkspaceBillingUpdate,
+  subscribeWorkspaceBillingUpdates,
+} from "@/components/dashboard/billing-sync";
 import {
   DEFAULT_PROJECT_FILTERS,
   areProjectFiltersEqual,
@@ -31,15 +47,19 @@ import {
   canDeleteProject,
   canEditWorkspace,
   firstSearchParam,
+  isHashOnlyUrlChange,
   isProjectFetchSatisfiedByInFlight,
+  isSameOriginNavigationClick,
   isStaleInitialWorkspaceForUrl,
   mergeWorkspaceSummaries,
   normalizeProjectOperationsTab,
   normalizeSettingsTab,
   reconcileVisibilityForPlan,
+  resolveDashboardWorkspaceFromUrl,
   resolveSettingsWorkspaceFromUrl,
 } from "@/components/dashboard/types";
-import type { WorkspaceSummary } from "@/lib/types";
+import { PLANS, getPlanConfig } from "@/lib/plans";
+import { PLAN_IDS, type PlanId, type WorkspaceRole, type WorkspaceSummary } from "@/lib/types";
 import { getDb } from "@/db";
 import { sessions } from "@/db/schema";
 import {
@@ -986,5 +1006,517 @@ describe("M4 Creator Dashboard, Settings Actions & Team RBAC (F05-UI & F20)", ()
       status: "unknown",
       requestedWorkspaceId: "ws_newly_created",
     });
+  });
+
+  it("classifies same-origin navigation anchor clicks accurately without false positives on hash/external/modified clicks (M4-I5-C1)", () => {
+    const baseHref = "http://127.0.0.1:3064/dashboard?workspace=ws_free";
+    const baseClick = {
+      hrefAttr: "/explore",
+      targetAttr: null,
+      hasDownload: false,
+      button: 0,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+    };
+
+    // True branches: unmodified primary-button same-origin navigations
+    expect(isSameOriginNavigationClick(baseClick, baseHref)).toBe(true);
+    expect(
+      isSameOriginNavigationClick(
+        { ...baseClick, hrefAttr: "/dashboard?workspace=ws_studio" },
+        baseHref,
+      ),
+    ).toBe(true);
+    expect(
+      isSameOriginNavigationClick(
+        { ...baseClick, hrefAttr: "http://127.0.0.1:3064/settings?tab=billing" },
+        baseHref,
+      ),
+    ).toBe(true);
+    expect(
+      isSameOriginNavigationClick(
+        { ...baseClick, hrefAttr: "/explore", targetAttr: "_self" },
+        baseHref,
+      ),
+    ).toBe(true);
+    expect(
+      isSameOriginNavigationClick(
+        { ...baseClick, hrefAttr: "/dashboard" },
+        "http://127.0.0.1:3064/dashboard",
+      ),
+    ).toBe(true);
+    expect(
+      isSameOriginNavigationClick(
+        { ...baseClick, hrefAttr: "/dashboard" },
+        baseHref,
+      ),
+    ).toBe(true);
+    expect(
+      isSameOriginNavigationClick(
+        { ...baseClick, hrefAttr: "/docs#api-v1" },
+        baseHref,
+      ),
+    ).toBe(true);
+
+    // False branches: hash jumps, same-page hash changes, non-_self targets, download, modifiers, non-primary buttons, external origins, non-http protocols, blank/malformed
+    expect(
+      isSameOriginNavigationClick(
+        { ...baseClick, hrefAttr: "#main-content" },
+        baseHref,
+      ),
+    ).toBe(false);
+    expect(
+      isSameOriginNavigationClick(
+        { ...baseClick, hrefAttr: "/dashboard?workspace=ws_free#section" },
+        baseHref,
+      ),
+    ).toBe(false);
+    expect(
+      isSameOriginNavigationClick(
+        { ...baseClick, targetAttr: "_blank" },
+        baseHref,
+      ),
+    ).toBe(false);
+    expect(
+      isSameOriginNavigationClick(
+        { ...baseClick, hasDownload: true },
+        baseHref,
+      ),
+    ).toBe(false);
+    expect(
+      isSameOriginNavigationClick({ ...baseClick, metaKey: true }, baseHref),
+    ).toBe(false);
+    expect(
+      isSameOriginNavigationClick({ ...baseClick, ctrlKey: true }, baseHref),
+    ).toBe(false);
+    expect(
+      isSameOriginNavigationClick({ ...baseClick, shiftKey: true }, baseHref),
+    ).toBe(false);
+    expect(
+      isSameOriginNavigationClick({ ...baseClick, altKey: true }, baseHref),
+    ).toBe(false);
+    expect(
+      isSameOriginNavigationClick({ ...baseClick, button: 1 }, baseHref),
+    ).toBe(false);
+    expect(
+      isSameOriginNavigationClick({ ...baseClick, button: 2 }, baseHref),
+    ).toBe(false);
+    expect(
+      isSameOriginNavigationClick(
+        { ...baseClick, hrefAttr: "https://example.com/explore" },
+        baseHref,
+      ),
+    ).toBe(false);
+    expect(
+      isSameOriginNavigationClick(
+        { ...baseClick, hrefAttr: "mailto:support@lyra.host" },
+        baseHref,
+      ),
+    ).toBe(false);
+    expect(
+      isSameOriginNavigationClick(
+        { ...baseClick, hrefAttr: "javascript:void(0)" },
+        baseHref,
+      ),
+    ).toBe(false);
+    expect(
+      isSameOriginNavigationClick({ ...baseClick, hrefAttr: "" }, baseHref),
+    ).toBe(false);
+    expect(
+      isSameOriginNavigationClick({ ...baseClick, hrefAttr: null }, baseHref),
+    ).toBe(false);
+    expect(
+      isSameOriginNavigationClick(baseClick, "not-a-valid-url"),
+    ).toBe(false);
+
+    // isHashOnlyUrlChange distinguishes in-page skip links from real history route navigations
+    expect(
+      isHashOnlyUrlChange(baseHref, `${baseHref}#main-content`),
+    ).toBe(true);
+    expect(
+      isHashOnlyUrlChange(`${baseHref}#main-content`, baseHref),
+    ).toBe(true);
+    expect(
+      isHashOnlyUrlChange(`${baseHref}#a`, `${baseHref}#b`),
+    ).toBe(true);
+    expect(isHashOnlyUrlChange(baseHref, baseHref)).toBe(false);
+    expect(
+      isHashOnlyUrlChange(
+        baseHref,
+        "http://127.0.0.1:3064/dashboard?workspace=ws_studio#main-content",
+      ),
+    ).toBe(false);
+    expect(
+      isHashOnlyUrlChange(
+        baseHref,
+        "http://127.0.0.1:3064/explore#main-content",
+      ),
+    ).toBe(false);
+    expect(
+      isHashOnlyUrlChange(baseHref, "https://example.com/dashboard?workspace=ws_free#main-content"),
+    ).toBe(false);
+    expect(isHashOnlyUrlChange("not-a-url", baseHref)).toBe(false);
+  });
+
+  it("resolves Dashboard workspace synchronously from URL with exact identity & C1 duplicate-param parity (M4-I5-C2)", () => {
+    const wsFree: WorkspaceSummary = {
+      id: "ws_free",
+      name: "Free Sandbox",
+      slug: "free-sandbox",
+      ownerId: "usr_demo",
+      plan: "free",
+      role: "owner",
+      monthlyVisitsUsed: 0,
+      storageBytesUsed: 0,
+      aiCreditsUsed: 0,
+      spendingCapCents: 0,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    };
+    const wsStudio: WorkspaceSummary = {
+      id: "ws_studio",
+      name: "Studio Takahashi",
+      slug: "studio-takahashi",
+      ownerId: "usr_demo",
+      plan: "studio",
+      role: "owner",
+      monthlyVisitsUsed: 120,
+      storageBytesUsed: 4096,
+      aiCreditsUsed: 4,
+      spendingCapCents: 0,
+      createdAt: "2026-12-02T00:00:00.000Z",
+      updatedAt: "2026-12-02T00:00:00.000Z",
+    };
+    const allWorkspaces = [wsFree, wsStudio];
+
+    // 1. Absent / null / undefined / empty / whitespace -> exact fallback identity
+    expect(
+      resolveDashboardWorkspaceFromUrl(null, allWorkspaces, wsFree),
+    ).toBe(wsFree);
+    expect(
+      resolveDashboardWorkspaceFromUrl(undefined, allWorkspaces, wsFree),
+    ).toBe(wsFree);
+    expect(
+      resolveDashboardWorkspaceFromUrl("", allWorkspaces, wsFree),
+    ).toBe(wsFree);
+    expect(
+      resolveDashboardWorkspaceFromUrl("   ", allWorkspaces, wsFree),
+    ).toBe(wsFree);
+
+    // 2. Matching fallback ID (exact & trimmed) -> exact fallback object reference
+    const wsFreeClone: WorkspaceSummary = { ...wsFree };
+    expect(
+      resolveDashboardWorkspaceFromUrl("ws_free", [wsFreeClone, wsStudio], wsFree),
+    ).toBe(wsFree);
+    expect(
+      resolveDashboardWorkspaceFromUrl(
+        "  ws_free  ",
+        [wsFreeClone, wsStudio],
+        wsFree,
+      ),
+    ).toBe(wsFree);
+
+    // 3. Known different workspace (exact & trimmed)
+    expect(
+      resolveDashboardWorkspaceFromUrl("ws_studio", allWorkspaces, wsFree),
+    ).toBe(wsStudio);
+    expect(
+      resolveDashboardWorkspaceFromUrl("  ws_studio  ", allWorkspaces, wsFree),
+    ).toBe(wsStudio);
+
+    // 4. Bogus / unknown ID -> fallback
+    expect(
+      resolveDashboardWorkspaceFromUrl("ws_nonexistent", allWorkspaces, wsFree),
+    ).toBe(wsFree);
+
+    // 5. C1 duplicate query params via firstSearchParam
+    expect(
+      resolveDashboardWorkspaceFromUrl(
+        firstSearchParam(["ws_studio", "ws_free"]),
+        allWorkspaces,
+        wsFree,
+      ),
+    ).toBe(wsStudio);
+    expect(
+      resolveDashboardWorkspaceFromUrl(
+        firstSearchParam(["ws_nonexistent", "ws_studio"]),
+        allWorkspaces,
+        wsFree,
+      ),
+    ).toBe(wsFree);
+  });
+
+  it("enforces monotone billing-sync helpers, store invariants, 64-entry cap, and Node SSR no-op safety (M4-I5-C3)", () => {
+    function makeBillingSnapshot(opts: {
+      workspaceId: string;
+      plan: PlanId;
+      updatedAt: string;
+      role?: WorkspaceRole;
+      spendingCapCents?: number;
+      projectsCount?: number;
+    }): BillingSummaryPayload {
+      const planConfig = getPlanConfig(opts.plan);
+      const { id: _id, name: _name, tagline: _tagline, ...limits } = planConfig;
+      void _id;
+      void _name;
+      void _tagline;
+      return {
+        workspace: {
+          id: opts.workspaceId,
+          name: `Workspace ${opts.workspaceId}`,
+          slug: opts.workspaceId,
+          ownerId: "usr_demo",
+          plan: opts.plan,
+          role: opts.role ?? "owner",
+          monthlyVisitsUsed: 0,
+          storageBytesUsed: 0,
+          aiCreditsUsed: 0,
+          spendingCapCents: opts.spendingCapCents ?? 0,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: opts.updatedAt,
+        },
+        plan: opts.plan,
+        planConfig,
+        limits,
+        usage: {
+          projectsCount: opts.projectsCount ?? 2,
+          storageBytesUsed: 0,
+          monthlyVisitsUsed: 0,
+          aiCreditsUsed: 0,
+          teamMembersCount: 1,
+          customDomainsCount: 0,
+        },
+        spendingCapCents: opts.spendingCapCents ?? 0,
+        quotas: {
+          projects: { allowed: true, limit: planConfig.maxProjects, used: 2, remaining: planConfig.maxProjects - 2 },
+          storage: { allowed: true, limit: planConfig.maxStorageBytes, used: 0, remaining: planConfig.maxStorageBytes },
+          monthlyVisits: { allowed: true, limit: planConfig.maxMonthlyVisits, used: 0, remaining: planConfig.maxMonthlyVisits },
+          aiCredits: { allowed: true, limit: planConfig.maxAiCredits, used: 0, remaining: planConfig.maxAiCredits },
+          teamMembers: { allowed: true, limit: planConfig.maxTeamMembers, used: 1, remaining: Math.max(0, planConfig.maxTeamMembers - 1) },
+        },
+        availablePlans: PLAN_IDS.map((id) => PLANS[id]),
+      };
+    }
+
+    const t1 = "2026-12-16T10:00:00.000Z";
+    const t2 = "2026-12-16T10:00:00.001Z";
+    const t3 = "2026-12-16T10:00:00.002Z";
+    const t4 = "2026-12-16T10:00:00.003Z";
+
+    // Strict timestamp comparison
+    expect(isTimestampStrictlyNewer(t2, t1)).toBe(true);
+    expect(isTimestampStrictlyNewer(t1, t1)).toBe(false);
+    expect(isTimestampStrictlyNewer(t1, t2)).toBe(false);
+    expect(isTimestampStrictlyNewer("invalid", t1)).toBe(false);
+    expect(isTimestampStrictlyNewer(t1, null)).toBe(false);
+
+    const freeT1 = makeBillingSnapshot({
+      workspaceId: "ws_alpha",
+      plan: "free",
+      updatedAt: t1,
+      role: "editor",
+    });
+    const creatorT2 = makeBillingSnapshot({
+      workspaceId: "ws_alpha",
+      plan: "creator",
+      updatedAt: t2,
+      role: "owner",
+      spendingCapCents: 2500,
+    });
+    const freeT3 = makeBillingSnapshot({
+      workspaceId: "ws_alpha",
+      plan: "free",
+      updatedAt: t3,
+      role: "owner",
+      spendingCapCents: 0,
+    });
+    const otherWsT3 = makeBillingSnapshot({
+      workspaceId: "ws_beta",
+      plan: "studio",
+      updatedAt: t3,
+    });
+
+    // isBillingSnapshotNewer
+    expect(isBillingSnapshotNewer(creatorT2, freeT1)).toBe(true);
+    expect(isBillingSnapshotNewer(freeT1, freeT1)).toBe(false);
+    expect(isBillingSnapshotNewer(freeT1, creatorT2)).toBe(false);
+    expect(isBillingSnapshotNewer(otherWsT3, freeT1)).toBe(false);
+
+    // reconcileBillingSnapshot preserves current.workspace.role and bails out with exact ref
+    const reconciled = reconcileBillingSnapshot(freeT1, creatorT2);
+    expect(reconciled.plan).toBe("creator");
+    expect(reconciled.spendingCapCents).toBe(2500);
+    expect(reconciled.workspace.role).toBe("editor");
+    expect(reconcileBillingSnapshot(creatorT2, freeT1)).toBe(creatorT2);
+    expect(reconcileBillingSnapshot(creatorT2, creatorT2)).toBe(creatorT2);
+    expect(reconcileBillingSnapshot(freeT1, otherWsT3)).toBe(freeT1);
+
+    // applyBillingToWorkspaceSummary preserves role & extra fields and bails out with exact ref
+    const summaryWithExtra = {
+      ...freeT1.workspace,
+      role: "admin" as WorkspaceRole,
+      memberCount: 3,
+    };
+    const updatedSummary = applyBillingToWorkspaceSummary(
+      summaryWithExtra,
+      creatorT2,
+    );
+    expect(updatedSummary.plan).toBe("creator");
+    expect(updatedSummary.spendingCapCents).toBe(2500);
+    expect(updatedSummary.updatedAt).toBe(t2);
+    expect(updatedSummary.role).toBe("admin");
+    expect(updatedSummary.memberCount).toBe(3);
+    expect(applyBillingToWorkspaceSummary(updatedSummary, creatorT2)).toBe(
+      updatedSummary,
+    );
+    expect(applyBillingToWorkspaceSummary(summaryWithExtra, otherWsT3)).toBe(
+      summaryWithExtra,
+    );
+
+    // Store behavior (enabled)
+    const store = createWorkspaceBillingSyncStore(() => true);
+    const seenEvents: PlanId[] = [];
+    const unsubscribe = store.subscribe((payload) => {
+      seenEvents.push(payload.plan);
+    });
+
+    expect(store.record(creatorT2)).toBe(true);
+    expect(seenEvents).toEqual(["creator"]);
+    // Non-destructive reads
+    expect(store.get("ws_alpha")).toBe(creatorT2);
+    expect(store.get("ws_alpha")).toBe(creatorT2);
+    expect(store.getAll()).toHaveLength(1);
+
+    // Rejects equal or older out-of-order writes
+    expect(store.record(creatorT2)).toBe(false);
+    expect(store.record(freeT1)).toBe(false);
+    expect(seenEvents).toEqual(["creator"]);
+
+    // Accepts strictly newer downgrade (creator -> free)
+    expect(store.record(freeT3)).toBe(true);
+    expect(seenEvents).toEqual(["creator", "free"]);
+    expect(store.get("ws_alpha")?.plan).toBe("free");
+
+    // reconcileServerSnapshot keeps cache on equal/older timestamps, evicts ONLY on strict >
+    const fromStaleServer = store.reconcileServerSnapshot(creatorT2);
+    expect(fromStaleServer.plan).toBe("free");
+    expect(store.get("ws_alpha")).toBe(freeT3);
+
+    const fromEqualServer = store.reconcileServerSnapshot(freeT3);
+    expect(fromEqualServer).toBe(freeT3);
+    expect(store.get("ws_alpha")).toBe(freeT3);
+
+    const studioT4 = makeBillingSnapshot({
+      workspaceId: "ws_alpha",
+      plan: "studio",
+      updatedAt: t4,
+    });
+    const fromNewerServer = store.reconcileServerSnapshot(studioT4);
+    expect(fromNewerServer).toBe(studioT4);
+    expect(store.get("ws_alpha")).toBeNull();
+
+    // pruneStaleFromSummaries evicts ONLY on strict >
+    expect(store.record(creatorT2)).toBe(true);
+    store.pruneStaleFromSummaries([freeT1.workspace, creatorT2.workspace]);
+    expect(store.get("ws_alpha")).toBe(creatorT2);
+    store.pruneStaleFromSummaries([freeT3.workspace]);
+    expect(store.get("ws_alpha")).toBeNull();
+
+    // Unsubscribe stops notifications
+    unsubscribe();
+    expect(store.record(freeT3)).toBe(true);
+    expect(seenEvents).toEqual(["creator", "free", "creator"]);
+
+    // Clear removes all entries
+    store.clear();
+    expect(store.getAll()).toHaveLength(0);
+
+    // Bounded 64-entry cap evicts oldest entries
+    for (let i = 0; i < MAX_BILLING_CACHE_ENTRIES + 6; i += 1) {
+      store.record(
+        makeBillingSnapshot({
+          workspaceId: `ws_cap_${i}`,
+          plan: "creator",
+          updatedAt: new Date(Date.parse(t1) + i + 1).toISOString(),
+        }),
+      );
+    }
+    expect(store.getAll()).toHaveLength(MAX_BILLING_CACHE_ENTRIES);
+    expect(store.get("ws_cap_0")).toBeNull();
+    expect(store.get(`ws_cap_${MAX_BILLING_CACHE_ENTRIES + 5}`)).not.toBeNull();
+
+    // Node SSR no-op safety (typeof window === "undefined")
+    expect(typeof window).toBe("undefined");
+    expect(recordWorkspaceBillingUpdate(creatorT2)).toBe(false);
+    expect(getRecentWorkspaceBillingUpdate("ws_alpha")).toBeNull();
+    expect(getAllRecentWorkspaceBillingUpdates()).toEqual([]);
+    expect(reconcileServerBillingCache(freeT1)).toBe(freeT1);
+    pruneStaleWorkspaceBillingEntries([freeT3.workspace]);
+    const unsubSsr = subscribeWorkspaceBillingUpdates(() => {
+      throw new Error("SSR subscriber must never be invoked");
+    });
+    unsubSsr();
+    clearWorkspaceBillingCache();
+  });
+
+  it("advances workspace.updatedAt strictly monotonically across back-to-back PATCH /api/billing mutations (M4-I5-C3)", async () => {
+    const signupRes = await signupPOST(
+      makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
+        email: "monotone-billing@lyra.test",
+        password: "Password123!",
+        displayName: "Monotone Billing",
+      }),
+    );
+    expect(signupRes.status).toBe(201);
+    const cookie = extractCookieHeader(signupRes);
+    const { workspace } = (await signupRes.json()) as {
+      workspace: { id: string; updatedAt: string };
+    };
+
+    const ts0 = Date.parse(workspace.updatedAt);
+
+    const step1 = await billingPATCH(
+      makeJsonRequest(
+        "http://localhost:3000/api/billing",
+        "PATCH",
+        { workspaceId: workspace.id, plan: "creator" },
+        cookie,
+      ),
+    );
+    expect(step1.status).toBe(200);
+    const body1 = (await step1.json()) as BillingSummaryPayload;
+    const ts1 = Date.parse(body1.workspace.updatedAt);
+    expect(body1.plan).toBe("creator");
+    expect(ts1).toBeGreaterThan(ts0);
+
+    const step2 = await billingPATCH(
+      makeJsonRequest(
+        "http://localhost:3000/api/billing",
+        "PATCH",
+        { workspaceId: workspace.id, plan: "free" },
+        cookie,
+      ),
+    );
+    expect(step2.status).toBe(200);
+    const body2 = (await step2.json()) as BillingSummaryPayload;
+    const ts2 = Date.parse(body2.workspace.updatedAt);
+    expect(body2.plan).toBe("free");
+    expect(ts2).toBeGreaterThan(ts1);
+
+    const step3 = await billingPATCH(
+      makeJsonRequest(
+        "http://localhost:3000/api/billing",
+        "PATCH",
+        { workspaceId: workspace.id, spendingCapCents: 4900 },
+        cookie,
+      ),
+    );
+    expect(step3.status).toBe(200);
+    const body3 = (await step3.json()) as BillingSummaryPayload;
+    const ts3 = Date.parse(body3.workspace.updatedAt);
+    expect(body3.spendingCapCents).toBe(4900);
+    expect(ts3).toBeGreaterThan(ts2);
   });
 });

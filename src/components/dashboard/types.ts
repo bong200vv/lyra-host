@@ -451,6 +451,26 @@ export function isStaleInitialWorkspaceForUrl(
 }
 
 /**
+ * Resolves the initial Dashboard active workspace synchronously from the URL
+ * `?workspace=` parameter against `workspaces`, falling back to
+ * `fallbackWorkspace` when absent, matching `fallbackWorkspace.id`, or unknown.
+ * Returning `fallbackWorkspace` directly on ID match preserves exact object
+ * identity on fresh SSR while enabling Frame-1 workspace resolution on stale
+ * Browser Back cache hits.
+ */
+export function resolveDashboardWorkspaceFromUrl(
+  rawUrlWorkspaceId: string | null | undefined,
+  workspaces: readonly WorkspaceSummary[],
+  fallbackWorkspace: WorkspaceSummary,
+): WorkspaceSummary {
+  const requested = rawUrlWorkspaceId?.trim() ?? "";
+  if (!requested || requested === fallbackWorkspace.id) {
+    return fallbackWorkspace;
+  }
+  return workspaces.find((ws) => ws.id === requested) ?? fallbackWorkspace;
+}
+
+/**
  * Returns true when an active in-flight GET /api/projects request already
  * matches the target workspace and trimmed filter tuple, preventing programmatic
  * filter resets during URL reconciliation from aborting and duplicating it.
@@ -465,6 +485,93 @@ export function isProjectFetchSatisfiedByInFlight(
     inFlight.workspaceId === workspaceId &&
     areProjectFiltersEqual(inFlight.filters, filters)
   );
+}
+
+export interface NavigationAnchorInput {
+  hrefAttr: string | null;
+  targetAttr: string | null;
+  hasDownload: boolean;
+  button: number;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}
+
+/**
+ * Returns true when an anchor click represents an unmodified primary-button
+ * same-origin navigation (excluding same-page hash jumps, downloads, and
+ * non-`_self` targets) that may preempt an in-flight Next.js Server Action.
+ */
+export function isSameOriginNavigationClick(
+  input: NavigationAnchorInput,
+  currentHref: string,
+): boolean {
+  if (
+    input.button !== 0 ||
+    input.metaKey ||
+    input.ctrlKey ||
+    input.shiftKey ||
+    input.altKey ||
+    input.hasDownload
+  ) {
+    return false;
+  }
+
+  const target = (input.targetAttr ?? "").trim();
+  if (target && target !== "_self") {
+    return false;
+  }
+
+  const rawHref = (input.hrefAttr ?? "").trim();
+  if (!rawHref || rawHref.startsWith("#")) {
+    return false;
+  }
+
+  try {
+    const currentUrl = new URL(currentHref);
+    const nextUrl = new URL(rawHref, currentUrl);
+    if (nextUrl.protocol !== "http:" && nextUrl.protocol !== "https:") {
+      return false;
+    }
+    if (nextUrl.origin !== currentUrl.origin) {
+      return false;
+    }
+    if (
+      nextUrl.pathname === currentUrl.pathname &&
+      nextUrl.search === currentUrl.search &&
+      nextUrl.hash !== currentUrl.hash
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Returns true when two URLs share identical origin, pathname, and search
+ * query and differ only in their fragment hash (e.g., clicking a skip link
+ * like `<a href="#main-content">`). Used so hash-only `popstate` events never
+ * cancel an in-flight Server Action workspace switch.
+ */
+export function isHashOnlyUrlChange(
+  prevHref: string,
+  nextHref: string,
+): boolean {
+  try {
+    const prevUrl = new URL(prevHref);
+    const nextUrl = new URL(nextHref);
+    return (
+      prevUrl.origin === nextUrl.origin &&
+      prevUrl.pathname === nextUrl.pathname &&
+      prevUrl.search === nextUrl.search &&
+      prevUrl.hash !== nextUrl.hash
+    );
+  } catch {
+    return false;
+  }
 }
 
 export { firstSearchParam, type SearchParamValue };

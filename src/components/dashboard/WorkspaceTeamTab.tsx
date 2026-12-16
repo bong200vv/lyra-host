@@ -471,8 +471,9 @@ export function WorkspaceTeamTab({
             Workspace members
           </h2>
           <span className="text-xs font-semibold tabular-nums text-ink-secondary">
-            {members.length} / {planConfig.maxTeamMembers}{" "}
-            {planConfig.maxTeamMembers === 1 ? "seat" : "seats"} used
+            {loadingMembers
+              ? "Syncing seats..."
+              : `${members.length} / ${planConfig.maxTeamMembers} ${planConfig.maxTeamMembers === 1 ? "seat" : "seats"} used`}
           </span>
         </div>
 

@@ -66,7 +66,6 @@ export async function PATCH(req: Request) {
     );
 
     const db = getDb();
-    const nowIso = new Date().toISOString();
 
     const { updated, previousPlan } = db.transaction(
       (tx) => {
@@ -87,6 +86,11 @@ export async function PATCH(req: Request) {
         const nextPlan = parsed.plan ?? fresh.plan;
         const nextSpendingCap =
           parsed.spendingCapCents ?? fresh.spendingCapCents;
+        const prevUpdatedMs = Date.parse(fresh.updatedAt);
+        const nextUpdatedMs = Number.isFinite(prevUpdatedMs)
+          ? Math.max(Date.now(), prevUpdatedMs + 1)
+          : Date.now();
+        const nowIso = new Date(nextUpdatedMs).toISOString();
 
         const saved = tx
           .update(workspaces)

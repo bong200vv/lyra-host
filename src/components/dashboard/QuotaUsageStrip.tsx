@@ -7,6 +7,7 @@ import { formatBytes } from "@/lib/plans";
 export interface QuotaUsageStripProps {
   billing: BillingSummaryPayload;
   showUpgradeLink?: boolean;
+  loading?: boolean;
 }
 
 function getPercent(used: number, limit: number): number {
@@ -32,6 +33,7 @@ function getBarColorClass(percent: number): string {
 export function QuotaUsageStrip({
   billing,
   showUpgradeLink = true,
+  loading = false,
 }: QuotaUsageStripProps) {
   const { planConfig, usage, workspace } = billing;
 
@@ -67,8 +69,15 @@ export function QuotaUsageStrip({
   return (
     <section
       aria-label="Workspace quota usage"
+      aria-busy={loading || undefined}
       className="overflow-hidden rounded-lg border border-line-hairline bg-paper-elevated"
     >
+      {loading ? (
+        <span role="status" className="sr-only">
+          Syncing workspace quotas...
+        </span>
+      ) : null}
+
       <div className="grid grid-cols-1 divide-y divide-line-hairline sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
         {meters.map((meter) => (
           <div key={meter.label} className="min-w-0 p-4">
@@ -77,27 +86,40 @@ export function QuotaUsageStrip({
                 {meter.label}
               </span>
               <span className="text-xs font-semibold tabular-nums text-ink-primary">
-                {meter.valueText}
+                {loading ? (
+                  <span className="font-medium text-ink-secondary">
+                    Syncing...
+                  </span>
+                ) : (
+                  meter.valueText
+                )}
               </span>
             </div>
-            <div
-              role="progressbar"
-              aria-label={meter.label}
-              aria-valuenow={meter.percent}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-paper-subtle"
-            >
+            {loading ? (
               <div
-                className={`h-full rounded-full ${getBarColorClass(meter.percent)}`}
-                style={{ width: `${meter.percent}%` }}
+                aria-hidden="true"
+                className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-paper-subtle"
               />
-            </div>
+            ) : (
+              <div
+                role="progressbar"
+                aria-label={meter.label}
+                aria-valuenow={meter.percent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-paper-subtle"
+              >
+                <div
+                  className={`h-full rounded-full ${getBarColorClass(meter.percent)}`}
+                  style={{ width: `${meter.percent}%` }}
+                />
+              </div>
+            )}
           </div>
         ))}
       </div>
 
-      {anyReached ? (
+      {!loading && anyReached ? (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-hairline bg-status-warning-soft px-4 py-2.5 text-sm font-medium text-status-warning">
           <p className="min-w-0 break-words [overflow-wrap:anywhere]">
             One or more {planConfig.name} plan quotas have reached their limit

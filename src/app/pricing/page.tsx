@@ -152,6 +152,7 @@ export default async function PricingPage() {
                       id: session.workspace.id,
                       name: session.workspace.name,
                       plan: session.workspace.plan,
+                      updatedAt: session.workspace.updatedAt,
                     }
                   : null
               }

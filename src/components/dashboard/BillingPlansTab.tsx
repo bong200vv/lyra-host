@@ -9,10 +9,14 @@ import { Input } from "@/components/ui/Input";
 import { formatBytes } from "@/lib/plans";
 import type { PlanId } from "@/lib/types";
 import { QuotaUsageStrip } from "./QuotaUsageStrip";
+import { recordWorkspaceBillingUpdate } from "./billing-sync";
 import { canAdminWorkspace, readApiError } from "./types";
 
 export interface BillingPlansTabProps {
   billing: BillingSummaryPayload;
+  workspaceName?: string;
+  loadingBilling?: boolean;
+  billingLoadFailed?: boolean;
   switchingWorkspace?: boolean;
   onBillingUpdated: (nextBilling: BillingSummaryPayload) => void;
 }
@@ -26,6 +30,9 @@ const PLAN_ORDER: Readonly<Record<PlanId, number>> = {
 
 export function BillingPlansTab({
   billing,
+  workspaceName,
+  loadingBilling = false,
+  billingLoadFailed = false,
   switchingWorkspace = false,
   onBillingUpdated,
 }: BillingPlansTabProps) {
@@ -82,11 +89,11 @@ export function BillingPlansTab({
           plan: targetPlan,
         }),
       });
-      if (unmountedRef.current) {
-        return;
-      }
 
       if (!res.ok) {
+        if (unmountedRef.current) {
+          return;
+        }
         const err = await readApiError(res, "Unable to update workspace plan.");
         if (
           !unmountedRef.current &&
@@ -98,6 +105,7 @@ export function BillingPlansTab({
       }
 
       const nextBilling = (await res.json()) as BillingSummaryPayload;
+      recordWorkspaceBillingUpdate(nextBilling);
       if (unmountedRef.current) {
         return;
       }
@@ -158,11 +166,11 @@ export function BillingPlansTab({
           spendingCapCents: cents,
         }),
       });
-      if (unmountedRef.current) {
-        return;
-      }
 
       if (!res.ok) {
+        if (unmountedRef.current) {
+          return;
+        }
         const err = await readApiError(res, "Unable to update spending cap.");
         if (
           !unmountedRef.current &&
@@ -174,6 +182,7 @@ export function BillingPlansTab({
       }
 
       const nextBilling = (await res.json()) as BillingSummaryPayload;
+      recordWorkspaceBillingUpdate(nextBilling);
       if (unmountedRef.current) {
         return;
       }
@@ -196,6 +205,56 @@ export function BillingPlansTab({
         setSavingCap(false);
       }
     }
+  }
+
+  if (loadingBilling) {
+    const targetName = workspaceName ?? "this workspace";
+    return (
+      <div className="space-y-8">
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-display text-lg font-bold text-ink-primary">
+              Current plan and usage
+            </h2>
+            <p className="text-xs font-medium text-ink-secondary">
+              {billingLoadFailed
+                ? "Billing sync interrupted"
+                : "Syncing workspace billing..."}
+            </p>
+          </div>
+
+          <QuotaUsageStrip
+            billing={billing}
+            showUpgradeLink={false}
+            loading={true}
+          />
+        </section>
+
+        {billingLoadFailed ? (
+          <div
+            role="alert"
+            className="rounded-lg border border-status-danger bg-status-danger-soft p-6 text-sm font-medium text-status-danger"
+          >
+            Unable to load billing details for {targetName}. Switch tabs or
+            reload to try again.
+          </div>
+        ) : (
+          <div
+            role="status"
+            aria-live="polite"
+            aria-busy="true"
+            className="rounded-lg border border-line-hairline bg-paper-elevated p-8 text-center"
+          >
+            <p className="font-display text-base font-semibold text-ink-primary">
+              Loading billing and plan details...
+            </p>
+            <p className="mx-auto mt-2 max-w-[52ch] break-words [overflow-wrap:anywhere] text-sm text-ink-secondary">
+              Syncing active plan, quotas, and spending cap for {targetName}.
+            </p>
+          </div>
+        )}
+      </div>
+    );
   }
 
   return (
