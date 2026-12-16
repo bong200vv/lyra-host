@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { changePasswordAction } from "@/app/settings/actions";
@@ -19,7 +19,9 @@ import {
 
 export interface ProfileSettingsTabProps {
   user: PublicUser;
+  switchingWorkspace?: boolean;
   onUserUpdated: (nextUser: PublicUser) => void;
+  onPasswordActionStateChange?: (busy: boolean) => void;
 }
 
 function getUserInitials(displayName: string, handle: string): string {
@@ -33,9 +35,16 @@ function getUserInitials(displayName: string, handle: string): string {
 
 export function ProfileSettingsTab({
   user,
+  switchingWorkspace = false,
   onUserUpdated,
+  onPasswordActionStateChange,
 }: ProfileSettingsTabProps) {
   const router = useRouter();
+  const unmountedRef = useRef(false);
+  const switchingWorkspaceRef = useRef(switchingWorkspace);
+  switchingWorkspaceRef.current = switchingWorkspace;
+  const onPasswordActionStateChangeRef = useRef(onPasswordActionStateChange);
+  onPasswordActionStateChangeRef.current = onPasswordActionStateChange;
 
   const [displayName, setDisplayName] = useState(user.displayName);
   const [handle, setHandle] = useState(user.handle);
@@ -56,6 +65,13 @@ export function ProfileSettingsTab({
   const [passwordStatus, setPasswordStatus] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
+
   const paletteMeta =
     AVATAR_PALETTE_STYLE[avatarPalette] ?? AVATAR_PALETTE_STYLE.vermilion;
   const initials = getUserInitials(displayName, handle);
@@ -66,6 +82,7 @@ export function ProfileSettingsTab({
       return;
     }
 
+    const previousHandle = user.handle;
     setSavingProfile(true);
     setProfileStatus(null);
     setProfileError(null);
@@ -81,17 +98,26 @@ export function ProfileSettingsTab({
           avatarPalette,
         }),
       });
+      if (unmountedRef.current) {
+        return;
+      }
 
       if (!res.ok) {
         const err = await readApiError(
           res,
           "Unable to save profile changes right now.",
         );
-        setProfileError(err.message);
+        if (!unmountedRef.current) {
+          setProfileError(err.message);
+        }
         return;
       }
 
       const data = (await res.json()) as { user: PublicUser };
+      if (unmountedRef.current) {
+        return;
+      }
+      const handleChanged = data.user.handle !== previousHandle;
       setDisplayName(data.user.displayName);
       setHandle(data.user.handle);
       setBio(data.user.bio);
@@ -102,11 +128,17 @@ export function ProfileSettingsTab({
       }
       onUserUpdated(data.user);
       setProfileStatus("Profile updated.");
-      router.refresh();
+      if (handleChanged && !switchingWorkspaceRef.current) {
+        router.refresh();
+      }
     } catch {
-      setProfileError("Network error while saving profile. Please retry.");
+      if (!unmountedRef.current) {
+        setProfileError("Network error while saving profile. Please retry.");
+      }
     } finally {
-      setSavingProfile(false);
+      if (!unmountedRef.current) {
+        setSavingProfile(false);
+      }
     }
   }
 
@@ -135,11 +167,15 @@ export function ProfileSettingsTab({
     }
 
     setSavingPassword(true);
+    onPasswordActionStateChangeRef.current?.(true);
     try {
       const result = await changePasswordAction({
         currentPassword,
         newPassword,
       });
+      if (unmountedRef.current) {
+        return;
+      }
 
       if (!result.ok) {
         setPasswordError(result.error);
@@ -153,9 +189,18 @@ export function ProfileSettingsTab({
         "Password updated. All other active sessions for this account were signed out.",
       );
     } catch {
-      setPasswordError("Unable to update password right now. Please retry.");
+      if (!unmountedRef.current) {
+        setPasswordError("Unable to update password right now. Please retry.");
+      }
     } finally {
-      setSavingPassword(false);
+      if (!unmountedRef.current) {
+        setSavingPassword(false);
+      }
+      // Yield one macrotask so Next.js 15 clears ACTION_SERVER_ACTION before
+      // SettingsClient flushes any deferred tab replaceState.
+      setTimeout(() => {
+        onPasswordActionStateChangeRef.current?.(false);
+      }, 0);
     }
   }
 

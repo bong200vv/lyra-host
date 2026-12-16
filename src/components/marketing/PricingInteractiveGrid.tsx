@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
@@ -31,12 +31,24 @@ export function PricingInteractiveGrid({
   initialUsage = null,
 }: PricingInteractiveGridProps) {
   const router = useRouter();
+  const unmountedRef = useRef(false);
   const [currentPlan, setCurrentPlan] = useState<PlanId | null>(
     workspace?.plan ?? null,
   );
   const [updatingPlan, setUpdatingPlan] = useState<PlanId | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    setCurrentPlan(workspace?.plan ?? null);
+  }, [workspace?.id, workspace?.plan]);
 
   async function handlePlanChange(targetPlan: PlanId) {
     if (!workspace || !canManageBilling || updatingPlan) {
@@ -56,6 +68,9 @@ export function PricingInteractiveGrid({
           plan: targetPlan,
         }),
       });
+      if (unmountedRef.current) {
+        return;
+      }
 
       const data = (await res.json().catch(() => null)) as {
         plan?: PlanId;
@@ -63,6 +78,9 @@ export function PricingInteractiveGrid({
         usage?: BillingUsageSummary;
         error?: string;
       } | null;
+      if (unmountedRef.current) {
+        return;
+      }
 
       if (!res.ok || !data?.plan || !data.planConfig) {
         setErrorMessage(
@@ -88,9 +106,13 @@ export function PricingInteractiveGrid({
       );
       router.refresh();
     } catch {
-      setErrorMessage("Network error while switching plan. Please retry.");
+      if (!unmountedRef.current) {
+        setErrorMessage("Network error while switching plan. Please retry.");
+      }
     } finally {
-      setUpdatingPlan(null);
+      if (!unmountedRef.current) {
+        setUpdatingPlan(null);
+      }
     }
   }
 

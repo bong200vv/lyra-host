@@ -10,7 +10,7 @@ export interface DeleteProjectModalProps {
   project: DashboardProjectItem | null;
   returnFocusRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
-  onDeleted: (projectId: string, title: string) => void;
+  onDeleted: (projectId: string, title: string, workspaceId: string) => void;
 }
 
 /**
@@ -25,10 +25,18 @@ export function DeleteProjectModal({
 }: DeleteProjectModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
+  const unmountedRef = useRef(false);
   const [deleting, setDeleting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const open = project !== null;
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
 
   useDialogFocusTrap({
     open,
@@ -58,31 +66,42 @@ export function DeleteProjectModal({
       return;
     }
 
+    const target = project;
     setDeleting(true);
     setErrorMessage(null);
 
     try {
       const res = await fetch(
-        `/api/projects/${encodeURIComponent(project.id)}`,
+        `/api/projects/${encodeURIComponent(target.id)}`,
         {
           method: "DELETE",
         },
       );
+      if (unmountedRef.current) {
+        return;
+      }
 
       if (!res.ok) {
         const err = await readApiError(
           res,
           "Unable to delete this showcase right now.",
         );
+        if (unmountedRef.current) {
+          return;
+        }
         setErrorMessage(err.message);
         return;
       }
 
-      onDeleted(project.id, project.title);
+      onDeleted(target.id, target.title, target.workspaceId);
     } catch {
-      setErrorMessage("Network error while deleting showcase. Please retry.");
+      if (!unmountedRef.current) {
+        setErrorMessage("Network error while deleting showcase. Please retry.");
+      }
     } finally {
-      setDeleting(false);
+      if (!unmountedRef.current) {
+        setDeleting(false);
+      }
     }
   }
 

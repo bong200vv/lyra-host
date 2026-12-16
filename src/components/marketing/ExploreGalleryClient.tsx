@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
 import { RotateCcw, Search } from "lucide-react";
 import { ShowcaseCard } from "./ShowcaseCard";
 import {
@@ -65,15 +66,53 @@ export function ExploreGalleryClient({
   initialSort,
   isAuthenticated,
 }: ExploreGalleryClientProps) {
-  const [query, setQuery] = useState(initialQuery);
-  const [format, setFormat] = useState(initialFormat);
-  const [sort, setSort] = useState<ExploreSortOption>(initialSort);
+  const searchParams = useSearchParams();
+  const urlQuery = normalizeExploreQuery(
+    searchParams ? (searchParams.get("q") ?? undefined) : initialQuery,
+  );
+  const urlFormat = normalizeExploreFormat(
+    searchParams ? (searchParams.get("format") ?? undefined) : initialFormat,
+  );
+  const urlSort = normalizeExploreSort(
+    searchParams ? (searchParams.get("sort") ?? undefined) : initialSort,
+  );
+
+  const [query, setQuery] = useState(urlQuery);
+  const [format, setFormat] = useState(urlFormat);
+  const [sort, setSort] = useState<ExploreSortOption>(urlSort);
+  const queryRef = useRef(query);
+  queryRef.current = query;
 
   useEffect(() => {
-    setQuery(initialQuery);
-    setFormat(initialFormat);
-    setSort(initialSort);
-  }, [initialQuery, initialFormat, initialSort]);
+    if (
+      typeof window !== "undefined" &&
+      window.location.pathname === "/explore"
+    ) {
+      const windowParams = new URLSearchParams(window.location.search);
+      const windowQuery = normalizeExploreQuery(
+        windowParams.get("q") ?? undefined,
+      );
+      const windowFormat = normalizeExploreFormat(
+        windowParams.get("format") ?? undefined,
+      );
+      const windowSort = normalizeExploreSort(
+        windowParams.get("sort") ?? undefined,
+      );
+      if (
+        windowQuery !== urlQuery ||
+        windowFormat !== urlFormat ||
+        windowSort !== urlSort
+      ) {
+        // Stale low-priority startTransition from an earlier rapid keystroke/change
+        return;
+      }
+    }
+    if (normalizeExploreQuery(queryRef.current) !== urlQuery) {
+      setQuery(urlQuery);
+    }
+    setFormat(urlFormat);
+    setSort(urlSort);
+  }, [urlQuery, urlFormat, urlSort]);
 
   const visibleShowcases = useMemo(
     () =>
@@ -96,8 +135,15 @@ export function ExploreGalleryClient({
     nextFormat: string,
     nextSort: ExploreSortOption,
   ) {
+    if (
+      typeof window === "undefined" ||
+      window.location.pathname !== "/explore"
+    ) {
+      return;
+    }
     const nextUrl = buildExploreUrl(nextQuery, nextFormat, nextSort);
-    if (typeof window !== "undefined") {
+    const currentFull = `${window.location.pathname}${window.location.search}`;
+    if (currentFull !== nextUrl) {
       window.history.replaceState(null, "", nextUrl);
     }
   }

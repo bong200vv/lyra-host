@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { GitFork, Loader2 } from "lucide-react";
@@ -21,9 +21,17 @@ export function ForkShowcaseButton({
   theme,
 }: ForkShowcaseButtonProps) {
   const router = useRouter();
+  const unmountedRef = useRef(false);
   const [forking, setForking] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [quotaExceeded, setQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
 
   const isStage = theme === "stage";
 
@@ -61,6 +69,9 @@ export function ForkShowcaseButton({
           body: JSON.stringify({}),
         },
       );
+      if (unmountedRef.current) {
+        return;
+      }
 
       if (res.status === 401) {
         router.push(`/login?next=${encodeURIComponent(returnPath)}`);
@@ -72,6 +83,9 @@ export function ForkShowcaseButton({
         error?: string;
         code?: string;
       } | null;
+      if (unmountedRef.current) {
+        return;
+      }
 
       if (res.status === 402 || data?.code === "PROJECT_QUOTA_EXCEEDED") {
         setQuotaExceeded(true);
@@ -91,9 +105,13 @@ export function ForkShowcaseButton({
 
       router.push(`/studio/${data.project.id}`);
     } catch {
-      setErrorMessage("Network error while forking showcase. Please retry.");
+      if (!unmountedRef.current) {
+        setErrorMessage("Network error while forking showcase. Please retry.");
+      }
     } finally {
-      setForking(false);
+      if (!unmountedRef.current) {
+        setForking(false);
+      }
     }
   }
 

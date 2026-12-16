@@ -25,14 +25,21 @@ import {
   DEFAULT_PROJECT_FILTERS,
   areProjectFiltersEqual,
   buildProjectQuickEditPayload,
+  buildSettingsSearchParams,
+  buildSettingsUrl,
   canAdminWorkspace,
   canDeleteProject,
   canEditWorkspace,
   firstSearchParam,
+  isProjectFetchSatisfiedByInFlight,
+  isStaleInitialWorkspaceForUrl,
+  mergeWorkspaceSummaries,
   normalizeProjectOperationsTab,
   normalizeSettingsTab,
   reconcileVisibilityForPlan,
+  resolveSettingsWorkspaceFromUrl,
 } from "@/components/dashboard/types";
+import type { WorkspaceSummary } from "@/lib/types";
 import { getDb } from "@/db";
 import { sessions } from "@/db/schema";
 import {
@@ -498,6 +505,10 @@ describe("M4 Creator Dashboard, Settings Actions & Team RBAC (F05-UI & F20)", ()
 
     expect(normalizeProjectOperationsTab(undefined)).toBe("releases");
     expect(normalizeProjectOperationsTab("domains")).toBe("domains");
+    expect(normalizeProjectOperationsTab("leads")).toBe("analytics");
+    expect(normalizeProjectOperationsTab(["  LEADS ", "domains"])).toBe(
+      "analytics",
+    );
     expect(normalizeProjectOperationsTab(["analytics", "domains"])).toBe(
       "analytics",
     );
@@ -758,5 +769,222 @@ describe("M4 Creator Dashboard, Settings Actions & Team RBAC (F05-UI & F20)", ()
     expect(forbiddenUpgradeVis.status).toBe(403);
     const forbiddenErr = (await forbiddenUpgradeVis.json()) as { code: string };
     expect(forbiddenErr.code).toBe("PLAN_UPGRADE_REQUIRED");
+  });
+
+  it("reconciles Dashboard R6 workspace URL helpers and in-flight fetch satisfaction cleanly", () => {
+    const wsStudio: WorkspaceSummary = {
+      id: "ws_studio",
+      name: "Studio Takahashi",
+      slug: "studio-takahashi",
+      ownerId: "usr_demo",
+      plan: "studio",
+      role: "owner",
+      monthlyVisitsUsed: 100,
+      storageBytesUsed: 1024,
+      aiCreditsUsed: 5,
+      spendingCapCents: 0,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    };
+    const wsFree: WorkspaceSummary = {
+      id: "ws_free",
+      name: "Free Sandbox",
+      slug: "free-sandbox",
+      ownerId: "usr_demo",
+      plan: "free",
+      role: "owner",
+      monthlyVisitsUsed: 0,
+      storageBytesUsed: 0,
+      aiCreditsUsed: 0,
+      spendingCapCents: 0,
+      createdAt: "2026-12-02T00:00:00.000Z",
+      updatedAt: "2026-12-02T00:00:00.000Z",
+    };
+    const wsNewlyCreated: WorkspaceSummary = {
+      id: "ws_new",
+      name: "New Team Studio",
+      slug: "new-team-studio",
+      ownerId: "usr_demo",
+      plan: "free",
+      role: "owner",
+      monthlyVisitsUsed: 0,
+      storageBytesUsed: 0,
+      aiCreditsUsed: 0,
+      spendingCapCents: 0,
+      createdAt: "2026-12-03T00:00:00.000Z",
+      updatedAt: "2026-12-03T00:00:00.000Z",
+    };
+
+    // isStaleInitialWorkspaceForUrl
+    expect(
+      isStaleInitialWorkspaceForUrl("ws_free", "ws_studio", [wsFree, wsStudio]),
+    ).toBe(true);
+    expect(
+      isStaleInitialWorkspaceForUrl("ws_free", "  ws_studio  ", [
+        wsFree,
+        wsStudio,
+      ]),
+    ).toBe(true);
+    expect(
+      isStaleInitialWorkspaceForUrl("ws_studio", "ws_studio", [
+        wsFree,
+        wsStudio,
+      ]),
+    ).toBe(false);
+    expect(
+      isStaleInitialWorkspaceForUrl("ws_studio", "", [wsFree, wsStudio]),
+    ).toBe(false);
+    expect(
+      isStaleInitialWorkspaceForUrl("ws_studio", "   ", [wsFree, wsStudio]),
+    ).toBe(false);
+    expect(
+      isStaleInitialWorkspaceForUrl("ws_studio", "ws_unknown", [
+        wsFree,
+        wsStudio,
+      ]),
+    ).toBe(false);
+
+    // mergeWorkspaceSummaries preserves newly discovered workspace missing from stale cached history
+    const merged = mergeWorkspaceSummaries(
+      [wsStudio, wsFree],
+      [wsStudio, wsFree, wsNewlyCreated],
+      "ws_new",
+    );
+    expect(merged.map((w) => w.id)).toEqual(["ws_studio", "ws_free", "ws_new"]);
+
+    // Does not duplicate when already present
+    const mergedExisting = mergeWorkspaceSummaries(
+      [wsStudio, wsFree, wsNewlyCreated],
+      [wsStudio, wsFree, wsNewlyCreated],
+      "ws_new",
+    );
+    expect(mergedExisting.map((w) => w.id)).toEqual([
+      "ws_studio",
+      "ws_free",
+      "ws_new",
+    ]);
+
+    // Ignores blank or unknown preserveWorkspaceId
+    expect(
+      mergeWorkspaceSummaries([wsStudio], [wsStudio, wsFree], "   ").map(
+        (w) => w.id,
+      ),
+    ).toEqual(["ws_studio"]);
+    expect(
+      mergeWorkspaceSummaries([wsStudio], [wsStudio], "ws_missing").map(
+        (w) => w.id,
+      ),
+    ).toEqual(["ws_studio"]);
+
+    // isProjectFetchSatisfiedByInFlight
+    const inFlight = {
+      workspaceId: "ws_studio",
+      filters: { search: "torii", format: "visual_novel", status: "published" },
+    };
+    expect(
+      isProjectFetchSatisfiedByInFlight(inFlight, "ws_studio", {
+        search: "  torii  ",
+        format: "visual_novel",
+        status: "published",
+      }),
+    ).toBe(true);
+    expect(
+      isProjectFetchSatisfiedByInFlight(null, "ws_studio", {
+        search: "torii",
+        format: "visual_novel",
+        status: "published",
+      }),
+    ).toBe(false);
+    expect(
+      isProjectFetchSatisfiedByInFlight(inFlight, "ws_free", {
+        search: "torii",
+        format: "visual_novel",
+        status: "published",
+      }),
+    ).toBe(false);
+    expect(
+      isProjectFetchSatisfiedByInFlight(inFlight, "ws_studio", {
+        search: "shibuya",
+        format: "visual_novel",
+        status: "published",
+      }),
+    ).toBe(false);
+    expect(
+      isProjectFetchSatisfiedByInFlight(inFlight, "ws_studio", {
+        search: "torii",
+        format: "storyboard",
+        status: "published",
+      }),
+    ).toBe(false);
+    expect(
+      isProjectFetchSatisfiedByInFlight(inFlight, "ws_studio", {
+        search: "torii",
+        format: "visual_novel",
+        status: "draft",
+      }),
+    ).toBe(false);
+  });
+
+  it("builds exact Settings URL search params and classifies ?workspace= URLs across all 4 branches (S-1..S-4 / R6-Settings)", () => {
+    expect(buildSettingsSearchParams("profile", "ws_studio")).toBe(
+      "tab=profile&workspace=ws_studio",
+    );
+    expect(buildSettingsSearchParams("workspace", "ws_free")).toBe(
+      "tab=workspace&workspace=ws_free",
+    );
+    expect(buildSettingsSearchParams("billing", "ws_123")).toBe(
+      "tab=billing&workspace=ws_123",
+    );
+    expect(buildSettingsUrl("billing", "ws_123")).toBe(
+      "/settings?tab=billing&workspace=ws_123",
+    );
+
+    const list = [{ id: "ws_studio" }, { id: "ws_free" }];
+
+    // Branch 1: absent / empty / whitespace -> "none"
+    expect(resolveSettingsWorkspaceFromUrl(null, list, "ws_studio")).toEqual({
+      workspaceId: "ws_studio",
+      status: "none",
+      requestedWorkspaceId: null,
+    });
+    expect(
+      resolveSettingsWorkspaceFromUrl(undefined, list, "ws_studio"),
+    ).toEqual({
+      workspaceId: "ws_studio",
+      status: "none",
+      requestedWorkspaceId: null,
+    });
+    expect(resolveSettingsWorkspaceFromUrl("   ", list, "ws_studio")).toEqual({
+      workspaceId: "ws_studio",
+      status: "none",
+      requestedWorkspaceId: null,
+    });
+
+    // Branch 2: known ID (exact) -> "known"
+    expect(
+      resolveSettingsWorkspaceFromUrl("ws_free", list, "ws_studio"),
+    ).toEqual({
+      workspaceId: "ws_free",
+      status: "known",
+      requestedWorkspaceId: "ws_free",
+    });
+
+    // Branch 3: known ID with surrounding whitespace -> "known"
+    expect(
+      resolveSettingsWorkspaceFromUrl("  ws_free  ", list, "ws_studio"),
+    ).toEqual({
+      workspaceId: "ws_free",
+      status: "known",
+      requestedWorkspaceId: "ws_free",
+    });
+
+    // Branch 4: unknown / newly created / bogus ID -> "unknown" (retains fallback until GET /api/workspaces resolves)
+    expect(
+      resolveSettingsWorkspaceFromUrl("ws_newly_created", list, "ws_studio"),
+    ).toEqual({
+      workspaceId: "ws_studio",
+      status: "unknown",
+      requestedWorkspaceId: "ws_newly_created",
+    });
   });
 });

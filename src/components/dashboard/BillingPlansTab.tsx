@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check } from "lucide-react";
 import type { BillingSummaryPayload } from "@/app/api/billing/service";
 import { Badge } from "@/components/ui/Badge";
@@ -14,6 +13,7 @@ import { canAdminWorkspace, readApiError } from "./types";
 
 export interface BillingPlansTabProps {
   billing: BillingSummaryPayload;
+  switchingWorkspace?: boolean;
   onBillingUpdated: (nextBilling: BillingSummaryPayload) => void;
 }
 
@@ -26,9 +26,11 @@ const PLAN_ORDER: Readonly<Record<PlanId, number>> = {
 
 export function BillingPlansTab({
   billing,
+  switchingWorkspace = false,
   onBillingUpdated,
 }: BillingPlansTabProps) {
-  const router = useRouter();
+  const billingWorkspaceIdRef = useRef(billing.workspace.id);
+  const unmountedRef = useRef(false);
   const [updatingPlan, setUpdatingPlan] = useState<PlanId | null>(null);
   const [capDollars, setCapDollars] = useState(
     (billing.spendingCapCents / 100).toFixed(2),
@@ -40,14 +42,33 @@ export function BillingPlansTab({
   const canAdmin = canAdminWorkspace(billing.workspace.role);
 
   useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    billingWorkspaceIdRef.current = billing.workspace.id;
+    setStatusMessage(null);
+    setErrorMessage(null);
+  }, [billing.workspace.id]);
+
+  useEffect(() => {
     setCapDollars((billing.spendingCapCents / 100).toFixed(2));
   }, [billing.workspace.id, billing.spendingCapCents]);
 
   async function handlePlanSwitch(targetPlan: PlanId) {
-    if (!canAdmin || updatingPlan || targetPlan === billing.plan) {
+    if (
+      !canAdmin ||
+      updatingPlan ||
+      switchingWorkspace ||
+      targetPlan === billing.plan
+    ) {
       return;
     }
 
+    const targetWorkspaceId = billing.workspace.id;
     setUpdatingPlan(targetPlan);
     setStatusMessage(null);
     setErrorMessage(null);
@@ -57,38 +78,57 @@ export function BillingPlansTab({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          workspaceId: billing.workspace.id,
+          workspaceId: targetWorkspaceId,
           plan: targetPlan,
         }),
       });
+      if (unmountedRef.current) {
+        return;
+      }
 
       if (!res.ok) {
         const err = await readApiError(res, "Unable to update workspace plan.");
-        setErrorMessage(err.message);
+        if (
+          !unmountedRef.current &&
+          targetWorkspaceId === billingWorkspaceIdRef.current
+        ) {
+          setErrorMessage(err.message);
+        }
         return;
       }
 
       const nextBilling = (await res.json()) as BillingSummaryPayload;
+      if (unmountedRef.current) {
+        return;
+      }
       onBillingUpdated(nextBilling);
 
-      const effectNote = nextBilling.planConfig.showBadge
-        ? "Hosted showcases now display the lyra.host attribution badge."
-        : "Custom domains, private gates, and badge-free hosting are now active.";
+      if (targetWorkspaceId === billingWorkspaceIdRef.current) {
+        const effectNote = nextBilling.planConfig.showBadge
+          ? "Hosted showcases now display the lyra.host attribution badge."
+          : "Custom domains, private gates, and badge-free hosting are now active.";
 
-      setStatusMessage(
-        `Workspace switched to ${nextBilling.planConfig.name} ($${nextBilling.planConfig.priceMonthly}/mo). ${effectNote}`,
-      );
-      router.refresh();
+        setStatusMessage(
+          `Workspace switched to ${nextBilling.planConfig.name} ($${nextBilling.planConfig.priceMonthly}/mo). ${effectNote}`,
+        );
+      }
     } catch {
-      setErrorMessage("Network error while switching plan.");
+      if (
+        !unmountedRef.current &&
+        targetWorkspaceId === billingWorkspaceIdRef.current
+      ) {
+        setErrorMessage("Network error while switching plan.");
+      }
     } finally {
-      setUpdatingPlan(null);
+      if (!unmountedRef.current) {
+        setUpdatingPlan(null);
+      }
     }
   }
 
   async function handleSpendingCapSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canAdmin || savingCap) {
+    if (!canAdmin || savingCap || switchingWorkspace) {
       return;
     }
 
@@ -104,6 +144,7 @@ export function BillingPlansTab({
       return;
     }
 
+    const targetWorkspaceId = billing.workspace.id;
     setSavingCap(true);
     setStatusMessage(null);
     setErrorMessage(null);
@@ -113,28 +154,47 @@ export function BillingPlansTab({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          workspaceId: billing.workspace.id,
+          workspaceId: targetWorkspaceId,
           spendingCapCents: cents,
         }),
       });
+      if (unmountedRef.current) {
+        return;
+      }
 
       if (!res.ok) {
         const err = await readApiError(res, "Unable to update spending cap.");
-        setErrorMessage(err.message);
+        if (
+          !unmountedRef.current &&
+          targetWorkspaceId === billingWorkspaceIdRef.current
+        ) {
+          setErrorMessage(err.message);
+        }
         return;
       }
 
       const nextBilling = (await res.json()) as BillingSummaryPayload;
+      if (unmountedRef.current) {
+        return;
+      }
       onBillingUpdated(nextBilling);
-      setCapDollars((nextBilling.spendingCapCents / 100).toFixed(2));
-      setStatusMessage(
-        `Monthly spending cap updated to $${(nextBilling.spendingCapCents / 100).toFixed(2)}.`,
-      );
-      router.refresh();
+      if (targetWorkspaceId === billingWorkspaceIdRef.current) {
+        setCapDollars((nextBilling.spendingCapCents / 100).toFixed(2));
+        setStatusMessage(
+          `Monthly spending cap updated to $${(nextBilling.spendingCapCents / 100).toFixed(2)}.`,
+        );
+      }
     } catch {
-      setErrorMessage("Network error while saving spending cap.");
+      if (
+        !unmountedRef.current &&
+        targetWorkspaceId === billingWorkspaceIdRef.current
+      ) {
+        setErrorMessage("Network error while saving spending cap.");
+      }
     } finally {
-      setSavingCap(false);
+      if (!unmountedRef.current) {
+        setSavingCap(false);
+      }
     }
   }
 
@@ -283,7 +343,9 @@ export function BillingPlansTab({
                       variant={isUpgrade ? "primary" : "secondary"}
                       size="sm"
                       fullWidth
-                      disabled={!canAdmin || updatingPlan !== null}
+                      disabled={
+                        !canAdmin || updatingPlan !== null || switchingWorkspace
+                      }
                       loading={updatingPlan === tier.id}
                       onClick={() => void handlePlanSwitch(tier.id)}
                     >
@@ -321,7 +383,7 @@ export function BillingPlansTab({
               max="100000"
               step="0.01"
               prefix="$"
-              disabled={!canAdmin || savingCap}
+              disabled={!canAdmin || savingCap || switchingWorkspace}
               value={capDollars}
               onChange={(event) => setCapDollars(event.target.value)}
             />
@@ -330,7 +392,7 @@ export function BillingPlansTab({
             type="submit"
             variant="secondary"
             size="md"
-            disabled={!canAdmin}
+            disabled={!canAdmin || switchingWorkspace}
             loading={savingCap}
           >
             Save spending cap

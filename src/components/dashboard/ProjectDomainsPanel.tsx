@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Check, Copy, Globe, RefreshCw, Trash2 } from "lucide-react";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
@@ -33,6 +33,12 @@ export function ProjectDomainsPanel({
   workspaceId,
   role,
 }: ProjectDomainsPanelProps) {
+  const abortRef = useRef<AbortController | null>(null);
+  const unmountedRef = useRef(false);
+  const projectIdRef = useRef(projectId);
+  projectIdRef.current = projectId;
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const [data, setData] = useState<DomainsResponseDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [hostname, setHostname] = useState("");
@@ -46,39 +52,81 @@ export function ProjectDomainsPanel({
 
   const canEdit = canEditWorkspace(role);
   const canAdmin = canAdminWorkspace(role);
+  const mutating = adding || verifyingId !== null || removingId !== null;
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      abortRef.current?.abort();
+      abortRef.current = null;
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const loadDomains = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     setErrorMessage(null);
     try {
       const res = await fetch(
         `/api/domains?projectId=${encodeURIComponent(projectId)}`,
-        { cache: "no-store" },
+        { signal: controller.signal, cache: "no-store" },
       );
+      if (controller.signal.aborted) {
+        return;
+      }
       if (!res.ok) {
         const err = await readApiError(res, "Unable to load custom domains.");
+        if (controller.signal.aborted) {
+          return;
+        }
         setErrorMessage(err.message);
         return;
       }
       const payload = (await res.json()) as DomainsResponseDto;
+      if (controller.signal.aborted) {
+        return;
+      }
       setData(payload);
-    } catch {
-      setErrorMessage("Network error while loading custom domains.");
+    } catch (err) {
+      if (
+        !controller.signal.aborted &&
+        (err as { name?: string })?.name !== "AbortError"
+      ) {
+        setErrorMessage("Network error while loading custom domains.");
+      }
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, [projectId]);
 
   useEffect(() => {
     void loadDomains();
+    return () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
   }, [loadDomains]);
 
   async function handleAddDomain(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canEdit || adding || !hostname.trim()) {
+    if (!canEdit || mutating || !hostname.trim()) {
       return;
     }
 
+    const targetProjectId = projectId;
     setAdding(true);
     setErrorMessage(null);
     setStatusMessage(null);
@@ -88,13 +136,19 @@ export function ProjectDomainsPanel({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          projectId,
+          projectId: targetProjectId,
           hostname: hostname.trim().toLowerCase(),
         }),
       });
+      if (unmountedRef.current || targetProjectId !== projectIdRef.current) {
+        return;
+      }
 
       if (!res.ok) {
         const err = await readApiError(res, "Unable to attach custom domain.");
+        if (unmountedRef.current || targetProjectId !== projectIdRef.current) {
+          return;
+        }
         setErrorMessage(err.message);
         return;
       }
@@ -105,17 +159,22 @@ export function ProjectDomainsPanel({
       );
       await loadDomains();
     } catch {
-      setErrorMessage("Network error while attaching custom domain.");
+      if (!unmountedRef.current && targetProjectId === projectIdRef.current) {
+        setErrorMessage("Network error while attaching custom domain.");
+      }
     } finally {
-      setAdding(false);
+      if (!unmountedRef.current) {
+        setAdding(false);
+      }
     }
   }
 
   async function handleVerify(domain: CustomDomainDto) {
-    if (!canEdit || verifyingId) {
+    if (!canEdit || mutating) {
       return;
     }
 
+    const targetProjectId = projectId;
     setVerifyingId(domain.id);
     setErrorMessage(null);
     setStatusMessage(null);
@@ -127,12 +186,18 @@ export function ProjectDomainsPanel({
           method: "POST",
         },
       );
+      if (unmountedRef.current || targetProjectId !== projectIdRef.current) {
+        return;
+      }
 
       if (!res.ok) {
         const err = await readApiError(
           res,
           "Unable to verify DNS records right now.",
         );
+        if (unmountedRef.current || targetProjectId !== projectIdRef.current) {
+          return;
+        }
         setErrorMessage(err.message);
         return;
       }
@@ -140,6 +205,9 @@ export function ProjectDomainsPanel({
       const payload = (await res.json()) as {
         domain: CustomDomainDto;
       };
+      if (unmountedRef.current || targetProjectId !== projectIdRef.current) {
+        return;
+      }
       setStatusMessage(
         payload.domain.status === "verified"
           ? `${domain.hostname} verified and TLS marked active.`
@@ -147,17 +215,22 @@ export function ProjectDomainsPanel({
       );
       await loadDomains();
     } catch {
-      setErrorMessage("Network error while running DNS verification.");
+      if (!unmountedRef.current && targetProjectId === projectIdRef.current) {
+        setErrorMessage("Network error while running DNS verification.");
+      }
     } finally {
-      setVerifyingId(null);
+      if (!unmountedRef.current) {
+        setVerifyingId(null);
+      }
     }
   }
 
   async function handleRemove(domain: CustomDomainDto) {
-    if (!canAdmin || removingId) {
+    if (!canAdmin || mutating) {
       return;
     }
 
+    const targetProjectId = projectId;
     setRemovingId(domain.id);
     setErrorMessage(null);
     setStatusMessage(null);
@@ -166,9 +239,15 @@ export function ProjectDomainsPanel({
       const res = await fetch(`/api/domains/${encodeURIComponent(domain.id)}`, {
         method: "DELETE",
       });
+      if (unmountedRef.current || targetProjectId !== projectIdRef.current) {
+        return;
+      }
 
       if (!res.ok) {
         const err = await readApiError(res, "Unable to remove custom domain.");
+        if (unmountedRef.current || targetProjectId !== projectIdRef.current) {
+          return;
+        }
         setErrorMessage(err.message);
         return;
       }
@@ -177,18 +256,31 @@ export function ProjectDomainsPanel({
       setStatusMessage(`Removed custom domain ${domain.hostname}.`);
       await loadDomains();
     } catch {
-      setErrorMessage("Network error while removing custom domain.");
+      if (!unmountedRef.current && targetProjectId === projectIdRef.current) {
+        setErrorMessage("Network error while removing custom domain.");
+      }
     } finally {
-      setRemovingId(null);
+      if (!unmountedRef.current) {
+        setRemovingId(null);
+      }
     }
   }
 
   async function handleCopyValue(key: string, value: string) {
     try {
       await navigator.clipboard.writeText(value);
+      if (unmountedRef.current) {
+        return;
+      }
       setCopiedKey(key);
-      setTimeout(() => {
-        setCopiedKey((current) => (current === key ? null : current));
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        if (!unmountedRef.current) {
+          setCopiedKey((current) => (current === key ? null : current));
+        }
       }, 2000);
     } catch {
       // Ignore clipboard failures in headless environments
@@ -210,7 +302,7 @@ export function ProjectDomainsPanel({
       {statusMessage ? (
         <div
           role="status"
-          className="mb-4 rounded-md border border-status-success bg-status-success-soft px-4 py-3 text-sm font-medium text-status-success"
+          className="mb-4 border-y border-status-success/40 py-3 text-sm font-medium text-status-success"
         >
           {statusMessage}
         </div>
@@ -219,7 +311,7 @@ export function ProjectDomainsPanel({
       {errorMessage ? (
         <div
           role="alert"
-          className="mb-4 rounded-md border border-status-danger bg-status-danger-soft px-4 py-3 text-sm font-medium text-status-danger"
+          className="mb-4 border-y border-status-danger/40 py-3 text-sm font-medium text-status-danger"
         >
           {errorMessage}
         </div>
@@ -232,7 +324,7 @@ export function ProjectDomainsPanel({
         </h3>
 
         {!enabled ? (
-          <div className="mt-3 rounded-md border border-status-warning bg-status-warning-soft px-4 py-3 text-sm font-medium text-status-warning">
+          <div className="mt-3 border-y border-status-warning/40 py-3 text-sm font-medium text-status-warning">
             <p>
               Custom domains require the Creator plan ($12/mo) or higher. Your
               workspace is currently on Free.
@@ -252,7 +344,7 @@ export function ProjectDomainsPanel({
           <Input
             label="Domain hostname"
             placeholder="showcase.studio.example"
-            disabled={!canEdit || !enabled || adding}
+            disabled={!canEdit || !enabled || mutating}
             value={hostname}
             onChange={(event) => setHostname(event.target.value)}
             className="font-mono"
@@ -263,7 +355,7 @@ export function ProjectDomainsPanel({
             variant="primary"
             size="sm"
             loading={adding}
-            disabled={!canEdit || !enabled || !hostname.trim()}
+            disabled={!canEdit || !enabled || mutating || !hostname.trim()}
           >
             <Globe className="h-4 w-4 shrink-0" aria-hidden="true" />
             Attach domain
@@ -319,7 +411,7 @@ export function ProjectDomainsPanel({
                         <Button
                           variant="secondary"
                           size="sm"
-                          disabled={!enabled || verifyingId !== null}
+                          disabled={!enabled || mutating}
                           loading={verifyingId === domain.id}
                           onClick={() => handleVerify(domain)}
                         >
@@ -337,6 +429,7 @@ export function ProjectDomainsPanel({
                             <Button
                               variant="danger"
                               size="sm"
+                              disabled={mutating}
                               loading={removingId === domain.id}
                               onClick={() => handleRemove(domain)}
                             >
@@ -345,7 +438,7 @@ export function ProjectDomainsPanel({
                             <Button
                               variant="secondary"
                               size="sm"
-                              disabled={removingId === domain.id}
+                              disabled={mutating}
                               onClick={() => setConfirmRemoveId(null)}
                             >
                               Cancel
@@ -355,6 +448,7 @@ export function ProjectDomainsPanel({
                           <Button
                             variant="ghost"
                             size="sm"
+                            disabled={mutating}
                             onClick={() => setConfirmRemoveId(domain.id)}
                           >
                             <Trash2

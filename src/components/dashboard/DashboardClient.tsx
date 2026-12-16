@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Plus, RotateCcw, Search, Settings, Terminal } from "lucide-react";
 import type { BillingSummaryPayload } from "@/app/api/billing/service";
 import { setActiveWorkspaceAction } from "@/app/settings/actions";
@@ -9,6 +10,7 @@ import { FORMAT_OPTIONS } from "@/components/studio/types";
 import { Badge } from "@/components/ui/Badge";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { getPlanConfig } from "@/lib/plans";
+import type { WorkspaceSummary } from "@/lib/types";
 import { DashboardSlideOverDrawer } from "./DashboardSlideOverDrawer";
 import { DeleteProjectModal } from "./DeleteProjectModal";
 import { NewShowcaseModal } from "./NewShowcaseModal";
@@ -23,7 +25,11 @@ import {
   ROLE_LABELS,
   areProjectFiltersEqual,
   canEditWorkspace,
+  isProjectFetchSatisfiedByInFlight,
+  isStaleInitialWorkspaceForUrl,
+  mergeWorkspaceSummaries,
   readApiError,
+  type DashboardInFlightProjectRequest,
   type DashboardInitialData,
   type DashboardProjectFilters,
   type DashboardProjectItem,
@@ -41,9 +47,21 @@ interface ActiveDrawerState {
 }
 
 export function DashboardClient({ initialData }: DashboardClientProps) {
+  const searchParams = useSearchParams();
+  const urlWorkspaceId = (searchParams.get("workspace") ?? "").trim();
+
   const newShowcaseBtnRef = useRef<HTMLButtonElement | null>(null);
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const fetchAbortRef = useRef<AbortController | null>(null);
+  const workspaceLookupAbortRef = useRef<AbortController | null>(null);
+  const inFlightRequestRef = useRef<DashboardInFlightProjectRequest | null>(
+    null,
+  );
+  const lastProcessedUrlWorkspaceIdRef = useRef<string | null>(null);
+  const urlWorkspaceIdRef = useRef(urlWorkspaceId);
+  urlWorkspaceIdRef.current = urlWorkspaceId;
+  const initialDataRef = useRef(initialData);
+  initialDataRef.current = initialData;
   const didMountFiltersRef = useRef(false);
   const unmountedRef = useRef(false);
   const activeWorkspaceIdRef = useRef(initialData.activeWorkspace.id);
@@ -52,7 +70,14 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
   const syncedInitialWorkspaceIdRef = useRef(initialData.activeWorkspace.id);
   const switchingWorkspaceRef = useRef(false);
   const workspaceSwitchSeqRef = useRef(0);
+  const serverPropsCommitCountRef = useRef(0);
+  const actionCommitResolverRef = useRef<(() => void) | null>(null);
 
+  const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>(
+    initialData.workspaces,
+  );
+  const workspacesRef = useRef<WorkspaceSummary[]>(workspaces);
+  workspacesRef.current = workspaces;
   const [activeWorkspace, setActiveWorkspace] = useState(
     initialData.activeWorkspace,
   );
@@ -116,6 +141,10 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       fetchAbortRef.current?.abort();
       const controller = new AbortController();
       fetchAbortRef.current = controller;
+      inFlightRequestRef.current = {
+        workspaceId,
+        filters: { ...opts },
+      };
       setLoadingProjects(true);
 
       try {
@@ -191,6 +220,11 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
           activeWorkspaceIdRef.current = billData.workspace.id;
           setBilling(billData);
           setActiveWorkspace(billData.workspace);
+          setWorkspaces((prev) =>
+            prev.map((ws) =>
+              ws.id === billData.workspace.id ? billData.workspace : ws,
+            ),
+          );
         }
       } catch (err) {
         if (
@@ -205,6 +239,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       } finally {
         if (fetchAbortRef.current === controller) {
           fetchAbortRef.current = null;
+          inFlightRequestRef.current = null;
         }
         if (!controller.signal.aborted) {
           setLoadingProjects(false);
@@ -214,48 +249,235 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
     [],
   );
 
-  useEffect(() => {
-    activeWorkspaceIdRef.current = activeWorkspace.id;
-  }, [activeWorkspace.id]);
+  const applyInitialDataSnapshot = useCallback((data: DashboardInitialData) => {
+    workspaceSwitchSeqRef.current += 1;
+    switchingWorkspaceRef.current = false;
+    setSwitchingWorkspace(false);
+    workspaceLookupAbortRef.current?.abort();
+    workspaceLookupAbortRef.current = null;
+    fetchAbortRef.current?.abort();
+    fetchAbortRef.current = null;
+    inFlightRequestRef.current = null;
+    setLoadingProjects(false);
+    activeWorkspaceIdRef.current = data.activeWorkspace.id;
+    appliedWorkspaceIdRef.current = data.activeWorkspace.id;
+    billingWorkspaceIdRef.current = data.billing.workspace.id;
+    filtersRef.current = { ...DEFAULT_PROJECT_FILTERS };
+    appliedFiltersRef.current = { ...DEFAULT_PROJECT_FILTERS };
+    setSearch(DEFAULT_PROJECT_FILTERS.search);
+    setFormatFilter(DEFAULT_PROJECT_FILTERS.format);
+    setStatusFilter(DEFAULT_PROJECT_FILTERS.status);
+    setActiveWorkspace(data.activeWorkspace);
+    setBilling(data.billing);
+    setProjects(data.projects);
+    setProjectCount(data.projectCount);
+    setNotice(null);
+    setActiveDrawer(null);
+    setProjectToDelete(null);
+    setNewModalOpen(false);
+  }, []);
 
+  const reconcileWorkspaceFromUrl = useCallback(
+    (target: WorkspaceSummary) => {
+      workspaceSwitchSeqRef.current += 1;
+      switchingWorkspaceRef.current = false;
+      setSwitchingWorkspace(false);
+      workspaceLookupAbortRef.current?.abort();
+      workspaceLookupAbortRef.current = null;
+      activeWorkspaceIdRef.current = target.id;
+      filtersRef.current = { ...DEFAULT_PROJECT_FILTERS };
+      setSearch(DEFAULT_PROJECT_FILTERS.search);
+      setFormatFilter(DEFAULT_PROJECT_FILTERS.format);
+      setStatusFilter(DEFAULT_PROJECT_FILTERS.status);
+      setActiveWorkspace(target);
+      setNotice(null);
+      setActiveDrawer(null);
+      setProjectToDelete(null);
+      setNewModalOpen(false);
+      void fetchWorkspaceProjectsAndBilling(
+        target.id,
+        { ...DEFAULT_PROJECT_FILTERS },
+        true,
+      );
+    },
+    [fetchWorkspaceProjectsAndBilling],
+  );
+
+  // Effect 1: Mount/unmount & React 19 Strict Mode cleanup
   useEffect(() => {
     unmountedRef.current = false;
     return () => {
       unmountedRef.current = true;
+      lastProcessedUrlWorkspaceIdRef.current = null;
+      actionCommitResolverRef.current?.();
+      actionCommitResolverRef.current = null;
+      workspaceLookupAbortRef.current?.abort();
+      workspaceLookupAbortRef.current = null;
       fetchAbortRef.current?.abort();
       fetchAbortRef.current = null;
+      inFlightRequestRef.current = null;
     };
   }, []);
 
+  // Track RSC Flight prop commits so replaceDashboardAddressBar only runs after
+  // HistoryUpdater (useInsertionEffect) updates window.history.state.__PRIVATE_NEXTJS_INTERNALS_TREE.
   useEffect(() => {
+    serverPropsCommitCountRef.current += 1;
+    const resolve = actionCommitResolverRef.current;
+    if (resolve) {
+      actionCommitResolverRef.current = null;
+      resolve();
+    }
+  }, [initialData]);
+
+  // Effect 2: Sync activeWorkspaceIdRef on commit
+  useEffect(() => {
+    activeWorkspaceIdRef.current = activeWorkspace.id;
+  }, [activeWorkspace.id]);
+
+  // Effect 3: Server prop initialData sync (runs BEFORE Effect 4 to preserve R4
+  // with 0 /api/projects requests and avoid stale flash on cached Back/Forward)
+  useEffect(() => {
+    const mergedWorkspaces = mergeWorkspaceSummaries(
+      initialData.workspaces,
+      workspacesRef.current,
+      urlWorkspaceIdRef.current || activeWorkspaceIdRef.current,
+    );
+    const workspacesChanged =
+      mergedWorkspaces.length !== workspacesRef.current.length ||
+      mergedWorkspaces.some((ws, idx) => ws !== workspacesRef.current[idx]);
+    if (workspacesChanged) {
+      workspacesRef.current = mergedWorkspaces;
+      setWorkspaces(mergedWorkspaces);
+    }
+
     if (
       initialData.activeWorkspace.id === syncedInitialWorkspaceIdRef.current
     ) {
       return;
     }
     syncedInitialWorkspaceIdRef.current = initialData.activeWorkspace.id;
-    if (initialData.activeWorkspace.id !== activeWorkspaceIdRef.current) {
-      workspaceSwitchSeqRef.current += 1;
-      switchingWorkspaceRef.current = false;
-      setSwitchingWorkspace(false);
-      fetchAbortRef.current?.abort();
-      fetchAbortRef.current = null;
-      setLoadingProjects(false);
-      activeWorkspaceIdRef.current = initialData.activeWorkspace.id;
-      appliedWorkspaceIdRef.current = initialData.activeWorkspace.id;
-      billingWorkspaceIdRef.current = initialData.billing.workspace.id;
-      filtersRef.current = { ...DEFAULT_PROJECT_FILTERS };
-      appliedFiltersRef.current = { ...DEFAULT_PROJECT_FILTERS };
-      setSearch(DEFAULT_PROJECT_FILTERS.search);
-      setFormatFilter(DEFAULT_PROJECT_FILTERS.format);
-      setStatusFilter(DEFAULT_PROJECT_FILTERS.status);
-      setActiveWorkspace(initialData.activeWorkspace);
-      setBilling(initialData.billing);
-      setProjects(initialData.projects);
-      setProjectCount(initialData.projectCount);
-    }
-  }, [initialData]);
 
+    if (switchingWorkspaceRef.current) {
+      return;
+    }
+
+    if (
+      isStaleInitialWorkspaceForUrl(
+        initialData.activeWorkspace.id,
+        urlWorkspaceIdRef.current,
+        mergedWorkspaces,
+      )
+    ) {
+      return;
+    }
+
+    if (initialData.activeWorkspace.id !== activeWorkspaceIdRef.current) {
+      applyInitialDataSnapshot(initialData);
+    }
+  }, [initialData, applyInitialDataSnapshot]);
+
+  // Effect 4: Reactive URL ?workspace= reconciliation (R6 Browser Back/Forward & external nav)
+  useEffect(() => {
+    const previousUrlWsId = lastProcessedUrlWorkspaceIdRef.current;
+    if (previousUrlWsId === urlWorkspaceId) {
+      return;
+    }
+    lastProcessedUrlWorkspaceIdRef.current = urlWorkspaceId;
+
+    if (!urlWorkspaceId) {
+      workspaceLookupAbortRef.current?.abort();
+      workspaceLookupAbortRef.current = null;
+      if (previousUrlWsId === null) {
+        return;
+      }
+      const snapshot = initialDataRef.current;
+      if (
+        switchingWorkspaceRef.current ||
+        snapshot.activeWorkspace.id !== activeWorkspaceIdRef.current ||
+        appliedWorkspaceIdRef.current !== snapshot.activeWorkspace.id ||
+        !areProjectFiltersEqual(filtersRef.current, DEFAULT_PROJECT_FILTERS)
+      ) {
+        applyInitialDataSnapshot(snapshot);
+      }
+      return;
+    }
+
+    if (
+      switchingWorkspaceRef.current &&
+      initialDataRef.current.activeWorkspace.id === urlWorkspaceId
+    ) {
+      applyInitialDataSnapshot(initialDataRef.current);
+      return;
+    }
+
+    if (
+      !switchingWorkspaceRef.current &&
+      activeWorkspaceIdRef.current === urlWorkspaceId &&
+      (appliedWorkspaceIdRef.current === urlWorkspaceId ||
+        (fetchAbortRef.current !== null &&
+          inFlightRequestRef.current?.workspaceId === urlWorkspaceId))
+    ) {
+      return;
+    }
+
+    const knownWorkspace = workspacesRef.current.find(
+      (ws) => ws.id === urlWorkspaceId,
+    );
+    if (knownWorkspace) {
+      reconcileWorkspaceFromUrl(knownWorkspace);
+      return;
+    }
+
+    // Slow-path: unknown ?workspace= (newly created workspace missing from stale
+    // cached initialData, OR bogus/unauthorized ID). Probe GET /api/workspaces
+    // (200 OK for authenticated users -> 0 4xx/5xx on bogus IDs).
+    workspaceLookupAbortRef.current?.abort();
+    const lookupController = new AbortController();
+    workspaceLookupAbortRef.current = lookupController;
+
+    void (async () => {
+      try {
+        const res = await fetch("/api/workspaces", {
+          signal: lookupController.signal,
+          cache: "no-store",
+        });
+        if (lookupController.signal.aborted || !res.ok) {
+          return;
+        }
+        const data = (await res.json()) as {
+          workspaces: WorkspaceSummary[];
+        };
+        if (lookupController.signal.aborted || unmountedRef.current) {
+          return;
+        }
+        if (Array.isArray(data.workspaces) && data.workspaces.length > 0) {
+          workspacesRef.current = data.workspaces;
+          setWorkspaces(data.workspaces);
+        }
+        if (
+          lastProcessedUrlWorkspaceIdRef.current !== urlWorkspaceId ||
+          switchingWorkspaceRef.current
+        ) {
+          return;
+        }
+        const discovered = data.workspaces.find(
+          (ws) => ws.id === urlWorkspaceId,
+        );
+        if (discovered) {
+          reconcileWorkspaceFromUrl(discovered);
+        }
+      } catch {
+        // Silently preserve current valid workspace on abort or network error
+      } finally {
+        if (workspaceLookupAbortRef.current === lookupController) {
+          workspaceLookupAbortRef.current = null;
+        }
+      }
+    })();
+  }, [urlWorkspaceId, applyInitialDataSnapshot, reconcileWorkspaceFromUrl]);
+
+  // Effect 5: 200ms filter debounce with in-flight & already-applied guards
   useEffect(() => {
     if (!didMountFiltersRef.current) {
       didMountFiltersRef.current = true;
@@ -267,10 +489,15 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
     }
 
     if (
-      fetchAbortRef.current === null &&
-      areProjectFiltersEqual(filtersRef.current, appliedFiltersRef.current) &&
-      activeWorkspaceIdRef.current === appliedWorkspaceIdRef.current &&
-      billingWorkspaceIdRef.current === activeWorkspaceIdRef.current
+      isProjectFetchSatisfiedByInFlight(
+        fetchAbortRef.current !== null ? inFlightRequestRef.current : null,
+        activeWorkspaceIdRef.current,
+        filtersRef.current,
+      ) ||
+      (fetchAbortRef.current === null &&
+        areProjectFiltersEqual(filtersRef.current, appliedFiltersRef.current) &&
+        activeWorkspaceIdRef.current === appliedWorkspaceIdRef.current &&
+        billingWorkspaceIdRef.current === activeWorkspaceIdRef.current)
     ) {
       return;
     }
@@ -280,10 +507,18 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         return;
       }
       if (
-        fetchAbortRef.current === null &&
-        areProjectFiltersEqual(filtersRef.current, appliedFiltersRef.current) &&
-        activeWorkspaceIdRef.current === appliedWorkspaceIdRef.current &&
-        billingWorkspaceIdRef.current === activeWorkspaceIdRef.current
+        isProjectFetchSatisfiedByInFlight(
+          fetchAbortRef.current !== null ? inFlightRequestRef.current : null,
+          activeWorkspaceIdRef.current,
+          filtersRef.current,
+        ) ||
+        (fetchAbortRef.current === null &&
+          areProjectFiltersEqual(
+            filtersRef.current,
+            appliedFiltersRef.current,
+          ) &&
+          activeWorkspaceIdRef.current === appliedWorkspaceIdRef.current &&
+          billingWorkspaceIdRef.current === activeWorkspaceIdRef.current)
       ) {
         return;
       }
@@ -311,6 +546,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
     ) {
       return;
     }
+    lastProcessedUrlWorkspaceIdRef.current = workspaceId;
     window.history.replaceState(
       null,
       "",
@@ -327,7 +563,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       return;
     }
 
-    const found = initialData.workspaces.find(
+    const found = workspacesRef.current.find(
       (ws) => ws.id === nextWorkspaceId,
     );
     if (!found) {
@@ -336,8 +572,11 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
 
     const switchSeq = ++workspaceSwitchSeqRef.current;
     switchingWorkspaceRef.current = true;
+    workspaceLookupAbortRef.current?.abort();
+    workspaceLookupAbortRef.current = null;
     fetchAbortRef.current?.abort();
     fetchAbortRef.current = null;
+    inFlightRequestRef.current = null;
     setLoadingProjects(false);
     setSwitchingWorkspace(true);
     setNotice(null);
@@ -357,6 +596,8 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       }
     };
 
+    const commitsBeforeAction = serverPropsCommitCountRef.current;
+
     try {
       const result = await setActiveWorkspaceAction(nextWorkspaceId);
       if (switchSeq !== workspaceSwitchSeqRef.current || unmountedRef.current) {
@@ -373,9 +614,29 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       activeWorkspaceIdRef.current = found.id;
       setActiveWorkspace(found);
 
-      // Yield a macrotask so Next.js 15 finishes clearing ACTION_SERVER_ACTION
-      // from actionQueue.pending before replaceState(null, ...) runs
-      // synchronous ACTION_RESTORE to update canonicalUrl with zero RSC fetch.
+      // Wait until Next.js commits the cookie-revalidated RSC Flight response
+      // (so HistoryUpdater's useInsertionEffect writes the new cache-matching
+      // __PRIVATE_NEXTJS_INTERNALS_TREE into window.history.state) before
+      // replaceState dispatches ACTION_RESTORE; prevents cache-miss lazyData
+      // suspension on subsequent Browser Back.
+      if (serverPropsCommitCountRef.current === commitsBeforeAction) {
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const done = () => {
+            if (settled) {
+              return;
+            }
+            settled = true;
+            clearTimeout(fallbackTimer);
+            if (actionCommitResolverRef.current === done) {
+              actionCommitResolverRef.current = null;
+            }
+            resolve();
+          };
+          const fallbackTimer = setTimeout(done, 150);
+          actionCommitResolverRef.current = done;
+        });
+      }
       await new Promise<void>((resolve) => {
         setTimeout(resolve, 0);
       });
@@ -472,17 +733,28 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
     });
   }
 
-  function handleProjectDeleted(projectId: string, title: string) {
+  function handleProjectDeleted(
+    projectId: string,
+    title: string,
+    workspaceId: string,
+  ) {
     setProjectToDelete(null);
+    if (workspaceId !== activeWorkspaceIdRef.current) {
+      return;
+    }
     setProjects((prev) => prev.filter((item) => item.id !== projectId));
     setProjectCount((prev) => Math.max(0, prev - 1));
-    setBilling((prev) => ({
-      ...prev,
-      usage: {
-        ...prev.usage,
-        projectsCount: Math.max(0, prev.usage.projectsCount - 1),
-      },
-    }));
+    setBilling((prev) =>
+      prev.workspace.id === workspaceId
+        ? {
+            ...prev,
+            usage: {
+              ...prev.usage,
+              projectsCount: Math.max(0, prev.usage.projectsCount - 1),
+            },
+          }
+        : prev,
+    );
     setNotice({
       tone: "status",
       text: `Deleted showcase "${title}".`,
@@ -513,7 +785,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {initialData.workspaces.length > 1 ? (
+          {workspaces.length > 1 ? (
             <div className="min-w-0">
               <label htmlFor="dashboard-workspace-select" className="sr-only">
                 Active workspace
@@ -527,7 +799,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
                 }
                 className="min-h-10 max-w-[14rem] rounded-md border border-line-strong bg-paper-elevated px-3 py-2 text-sm font-medium text-ink-primary focus:border-aizome focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
               >
-                {initialData.workspaces.map((ws) => (
+                {workspaces.map((ws) => (
                   <option key={ws.id} value={ws.id}>
                     {ws.name} ({ROLE_LABELS[ws.role]})
                   </option>

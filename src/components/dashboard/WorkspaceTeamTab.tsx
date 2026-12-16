@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Plus, Trash2, UserPlus } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -27,8 +27,8 @@ export interface WorkspaceTeamTabProps {
   planConfig: PlanConfig;
   loadingMembers: boolean;
   switchingWorkspace?: boolean;
-  onSwitchWorkspace: (workspaceId: string) => Promise<void>;
-  onWorkspaceCreated: (workspaceId: string) => Promise<void>;
+  onSwitchWorkspace: (workspaceId: string) => Promise<boolean | void>;
+  onWorkspaceCreated: (workspaceId: string) => Promise<boolean | void>;
   onReloadMembers: (workspaceId: string) => Promise<void>;
   onOpenBillingTab: () => void;
 }
@@ -46,6 +46,9 @@ export function WorkspaceTeamTab({
   onReloadMembers,
   onOpenBillingTab,
 }: WorkspaceTeamTabProps) {
+  const activeWorkspaceIdRef = useRef(activeWorkspace.id);
+  const unmountedRef = useRef(false);
+
   const [wsName, setWsName] = useState("");
   const [wsSlug, setWsSlug] = useState("");
   const [creatingWs, setCreatingWs] = useState(false);
@@ -63,6 +66,21 @@ export function WorkspaceTeamTab({
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [removingMemberId, setRemovingMemberId] = useState<string | null>(null);
 
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    activeWorkspaceIdRef.current = activeWorkspace.id;
+    setConfirmRemoveId(null);
+    setTeamStatus(null);
+    setTeamError(null);
+    setInviteEmail("");
+  }, [activeWorkspace.id]);
+
   const actorRole = activeWorkspace.role;
   const canAdmin = canAdminWorkspace(actorRole);
   const isOwner = isOwnerRole(actorRole);
@@ -71,7 +89,7 @@ export function WorkspaceTeamTab({
 
   async function handleCreateWorkspace(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (creatingWs) {
+    if (creatingWs || switchingWorkspace) {
       return;
     }
 
@@ -96,30 +114,54 @@ export function WorkspaceTeamTab({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      if (unmountedRef.current) {
+        return;
+      }
 
       if (!res.ok) {
         const err = await readApiError(res, "Unable to create workspace.");
-        setWsError(err.message);
+        if (!unmountedRef.current) {
+          setWsError(err.message);
+        }
         return;
       }
 
       const data = (await res.json()) as {
         workspace: { id: string; name: string };
       };
+      if (unmountedRef.current) {
+        return;
+      }
       setWsName("");
       setWsSlug("");
-      setWsStatus(`Created workspace "${data.workspace.name}" and switched to it.`);
-      await onWorkspaceCreated(data.workspace.id);
+      const switched = await onWorkspaceCreated(data.workspace.id);
+      if (!unmountedRef.current) {
+        setWsStatus(
+          switched === false
+            ? `Created workspace "${data.workspace.name}".`
+            : `Created workspace "${data.workspace.name}" and switched to it.`,
+        );
+      }
     } catch {
-      setWsError("Network error while creating workspace.");
+      if (!unmountedRef.current) {
+        setWsError("Network error while creating workspace.");
+      }
     } finally {
-      setCreatingWs(false);
+      if (!unmountedRef.current) {
+        setCreatingWs(false);
+      }
     }
   }
 
   async function handleInvite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canAdmin || inviting || seatsReached) {
+    if (
+      !canAdmin ||
+      inviting ||
+      seatsReached ||
+      loadingMembers ||
+      switchingWorkspace
+    ) {
       return;
     }
 
@@ -129,36 +171,58 @@ export function WorkspaceTeamTab({
       return;
     }
 
+    const targetWorkspaceId = activeWorkspace.id;
+    const targetWorkspaceName = activeWorkspace.name;
+    const targetRole = inviteRole;
     setInviting(true);
     setTeamStatus(null);
     setTeamError(null);
 
     try {
       const res = await fetch(
-        `/api/workspaces/${encodeURIComponent(activeWorkspace.id)}/members`,
+        `/api/workspaces/${encodeURIComponent(targetWorkspaceId)}/members`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             email,
-            role: inviteRole,
+            role: targetRole,
           }),
         },
       );
-
-      if (!res.ok) {
-        const err = await readApiError(res, "Unable to invite teammate.");
-        setTeamError(err.message);
+      if (unmountedRef.current) {
         return;
       }
 
-      setInviteEmail("");
-      setTeamStatus(`Added ${email} to ${activeWorkspace.name} as ${ROLE_LABELS[inviteRole]}.`);
-      await onReloadMembers(activeWorkspace.id);
+      if (!res.ok) {
+        const err = await readApiError(res, "Unable to invite teammate.");
+        if (
+          !unmountedRef.current &&
+          targetWorkspaceId === activeWorkspaceIdRef.current
+        ) {
+          setTeamError(err.message);
+        }
+        return;
+      }
+
+      if (targetWorkspaceId === activeWorkspaceIdRef.current) {
+        setInviteEmail("");
+        setTeamStatus(
+          `Added ${email} to ${targetWorkspaceName} as ${ROLE_LABELS[targetRole]}.`,
+        );
+        await onReloadMembers(targetWorkspaceId);
+      }
     } catch {
-      setTeamError("Network error while inviting teammate.");
+      if (
+        !unmountedRef.current &&
+        targetWorkspaceId === activeWorkspaceIdRef.current
+      ) {
+        setTeamError("Network error while inviting teammate.");
+      }
     } finally {
-      setInviting(false);
+      if (!unmountedRef.current) {
+        setInviting(false);
+      }
     }
   }
 
@@ -166,73 +230,110 @@ export function WorkspaceTeamTab({
     member: WorkspaceMemberWithUser,
     nextRole: WorkspaceRole,
   ) {
-    if (nextRole === member.role || updatingMemberId) {
+    if (nextRole === member.role || updatingMemberId || switchingWorkspace) {
       return;
     }
 
+    const targetWorkspaceId = activeWorkspace.id;
     setUpdatingMemberId(member.id);
     setTeamStatus(null);
     setTeamError(null);
 
     try {
       const res = await fetch(
-        `/api/workspaces/${encodeURIComponent(activeWorkspace.id)}/members/${encodeURIComponent(member.id)}`,
+        `/api/workspaces/${encodeURIComponent(targetWorkspaceId)}/members/${encodeURIComponent(member.id)}`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ role: nextRole }),
         },
       );
-
-      if (!res.ok) {
-        const err = await readApiError(res, "Unable to update member role.");
-        setTeamError(err.message);
+      if (unmountedRef.current) {
         return;
       }
 
-      setTeamStatus(
-        `Updated ${member.user?.displayName ?? member.invitedEmail ?? "member"} to ${ROLE_LABELS[nextRole]}.`,
-      );
-      await onReloadMembers(activeWorkspace.id);
+      if (!res.ok) {
+        const err = await readApiError(res, "Unable to update member role.");
+        if (
+          !unmountedRef.current &&
+          targetWorkspaceId === activeWorkspaceIdRef.current
+        ) {
+          setTeamError(err.message);
+        }
+        return;
+      }
+
+      if (targetWorkspaceId === activeWorkspaceIdRef.current) {
+        setTeamStatus(
+          `Updated ${member.user?.displayName ?? member.invitedEmail ?? "member"} to ${ROLE_LABELS[nextRole]}.`,
+        );
+        await onReloadMembers(targetWorkspaceId);
+      }
     } catch {
-      setTeamError("Network error while updating member role.");
+      if (
+        !unmountedRef.current &&
+        targetWorkspaceId === activeWorkspaceIdRef.current
+      ) {
+        setTeamError("Network error while updating member role.");
+      }
     } finally {
-      setUpdatingMemberId(null);
+      if (!unmountedRef.current) {
+        setUpdatingMemberId(null);
+      }
     }
   }
 
   async function handleRemoveMember(member: WorkspaceMemberWithUser) {
-    if (removingMemberId) {
+    if (removingMemberId || switchingWorkspace) {
       return;
     }
 
+    const targetWorkspaceId = activeWorkspace.id;
+    const targetWorkspaceName = activeWorkspace.name;
     setRemovingMemberId(member.id);
     setTeamStatus(null);
     setTeamError(null);
 
     try {
       const res = await fetch(
-        `/api/workspaces/${encodeURIComponent(activeWorkspace.id)}/members/${encodeURIComponent(member.id)}`,
+        `/api/workspaces/${encodeURIComponent(targetWorkspaceId)}/members/${encodeURIComponent(member.id)}`,
         {
           method: "DELETE",
         },
       );
-
-      if (!res.ok) {
-        const err = await readApiError(res, "Unable to remove member.");
-        setTeamError(err.message);
+      if (unmountedRef.current) {
         return;
       }
 
-      setConfirmRemoveId(null);
-      setTeamStatus(
-        `Removed ${member.user?.displayName ?? member.invitedEmail ?? "member"} from ${activeWorkspace.name}.`,
-      );
-      await onReloadMembers(activeWorkspace.id);
+      if (!res.ok) {
+        const err = await readApiError(res, "Unable to remove member.");
+        if (
+          !unmountedRef.current &&
+          targetWorkspaceId === activeWorkspaceIdRef.current
+        ) {
+          setTeamError(err.message);
+        }
+        return;
+      }
+
+      if (targetWorkspaceId === activeWorkspaceIdRef.current) {
+        setConfirmRemoveId(null);
+        setTeamStatus(
+          `Removed ${member.user?.displayName ?? member.invitedEmail ?? "member"} from ${targetWorkspaceName}.`,
+        );
+        await onReloadMembers(targetWorkspaceId);
+      }
     } catch {
-      setTeamError("Network error while removing member.");
+      if (
+        !unmountedRef.current &&
+        targetWorkspaceId === activeWorkspaceIdRef.current
+      ) {
+        setTeamError("Network error while removing member.");
+      }
     } finally {
-      setRemovingMemberId(null);
+      if (!unmountedRef.current) {
+        setRemovingMemberId(null);
+      }
     }
   }
 
@@ -265,7 +366,7 @@ export function WorkspaceTeamTab({
         {wsStatus ? (
           <div
             role="status"
-            className="mt-4 rounded-md border border-status-success bg-status-success-soft px-4 py-3 text-sm font-medium text-status-success"
+            className="mt-4 border-y border-status-success/40 py-3 text-sm font-medium text-status-success"
           >
             {wsStatus}
           </div>
@@ -274,7 +375,7 @@ export function WorkspaceTeamTab({
         {wsError ? (
           <div
             role="alert"
-            className="mt-4 rounded-md border border-status-danger bg-status-danger-soft px-4 py-3 text-sm font-medium text-status-danger"
+            className="mt-4 border-y border-status-danger/40 py-3 text-sm font-medium text-status-danger"
           >
             {wsError}
           </div>
@@ -336,6 +437,7 @@ export function WorkspaceTeamTab({
               required
               minLength={2}
               maxLength={60}
+              disabled={creatingWs || switchingWorkspace}
               value={wsName}
               onChange={(event) => setWsName(event.target.value)}
               placeholder="Example: Aoi Animation Collective"
@@ -343,6 +445,7 @@ export function WorkspaceTeamTab({
             <Input
               label="Workspace slug (optional)"
               maxLength={48}
+              disabled={creatingWs || switchingWorkspace}
               value={wsSlug}
               onChange={(event) => setWsSlug(event.target.value)}
               placeholder="aoi-collective"
@@ -352,6 +455,7 @@ export function WorkspaceTeamTab({
             type="submit"
             variant="secondary"
             size="sm"
+            disabled={switchingWorkspace}
             loading={creatingWs}
           >
             <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -381,8 +485,8 @@ export function WorkspaceTeamTab({
           automatically upon signup.
         </p>
 
-        {seatsReached ? (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-status-warning bg-status-warning-soft px-4 py-3 text-sm font-medium text-status-warning">
+        {!loadingMembers && !switchingWorkspace && seatsReached ? (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-y border-status-warning/40 py-3 text-sm font-medium text-status-warning">
             <p className="min-w-0 break-words [overflow-wrap:anywhere]">
               Your {planConfig.name} plan includes {planConfig.maxTeamMembers}{" "}
               workspace {planConfig.maxTeamMembers === 1 ? "seat" : "seats"}.
@@ -402,7 +506,7 @@ export function WorkspaceTeamTab({
         {teamStatus ? (
           <div
             role="status"
-            className="mt-4 rounded-md border border-status-success bg-status-success-soft px-4 py-3 text-sm font-medium text-status-success"
+            className="mt-4 border-y border-status-success/40 py-3 text-sm font-medium text-status-success"
           >
             {teamStatus}
           </div>
@@ -411,7 +515,7 @@ export function WorkspaceTeamTab({
         {teamError ? (
           <div
             role="alert"
-            className="mt-4 rounded-md border border-status-danger bg-status-danger-soft px-4 py-3 text-sm font-medium text-status-danger"
+            className="mt-4 border-y border-status-danger/40 py-3 text-sm font-medium text-status-danger"
           >
             {teamError}
           </div>
@@ -427,7 +531,12 @@ export function WorkspaceTeamTab({
                 label="Teammate email"
                 type="email"
                 required
-                disabled={seatsReached || inviting}
+                disabled={
+                  seatsReached ||
+                  inviting ||
+                  loadingMembers ||
+                  switchingWorkspace
+                }
                 value={inviteEmail}
                 onChange={(event) => setInviteEmail(event.target.value)}
                 placeholder="director@studio.example"
@@ -442,7 +551,12 @@ export function WorkspaceTeamTab({
               </label>
               <select
                 id="settings-invite-role"
-                disabled={seatsReached || inviting}
+                disabled={
+                  seatsReached ||
+                  inviting ||
+                  loadingMembers ||
+                  switchingWorkspace
+                }
                 value={inviteRole}
                 onChange={(event) =>
                   setInviteRole(
@@ -462,7 +576,7 @@ export function WorkspaceTeamTab({
                 variant="primary"
                 size="md"
                 fullWidth
-                disabled={seatsReached}
+                disabled={seatsReached || loadingMembers || switchingWorkspace}
                 loading={inviting}
               >
                 <UserPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -560,14 +674,17 @@ export function WorkspaceTeamTab({
                             <select
                               id={`member-role-${member.id}`}
                               value={member.role}
-                              disabled={updatingMemberId === member.id}
+                              disabled={
+                                updatingMemberId === member.id ||
+                                switchingWorkspace
+                              }
                               onChange={(event) =>
                                 void handleRoleChange(
                                   member,
                                   event.target.value as WorkspaceRole,
                                 )
                               }
-                              className="min-h-10 rounded-md border border-line-strong bg-paper-elevated px-2.5 py-1.5 text-sm text-ink-primary focus:border-aizome focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
+                              className="min-h-10 rounded-md border border-line-strong bg-paper-elevated px-2.5 py-1.5 text-sm text-ink-primary focus:border-aizome focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome disabled:cursor-not-allowed disabled:opacity-60"
                             >
                               {roleOptions.map((r) => (
                                 <option key={r} value={r}>
@@ -597,6 +714,7 @@ export function WorkspaceTeamTab({
                               <Button
                                 variant="danger"
                                 size="sm"
+                                disabled={switchingWorkspace}
                                 loading={removingMemberId === member.id}
                                 onClick={() => void handleRemoveMember(member)}
                               >
@@ -605,7 +723,10 @@ export function WorkspaceTeamTab({
                               <Button
                                 variant="secondary"
                                 size="sm"
-                                disabled={removingMemberId === member.id}
+                                disabled={
+                                  removingMemberId === member.id ||
+                                  switchingWorkspace
+                                }
                                 onClick={() => setConfirmRemoveId(null)}
                               >
                                 Cancel
@@ -615,6 +736,7 @@ export function WorkspaceTeamTab({
                             <Button
                               variant="ghost"
                               size="sm"
+                              disabled={switchingWorkspace}
                               onClick={() => setConfirmRemoveId(member.id)}
                             >
                               <Trash2

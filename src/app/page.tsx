@@ -250,7 +250,7 @@ export default async function HomePage() {
                 rollback and built-in privacy-first analytics.
               </p>
 
-              <ul className="mt-6 space-y-3 border-t border-line-hairline pt-5 text-sm leading-relaxed text-ink-secondary">
+              <ul className="mt-6 space-y-3 border-t border-line-hairline pt-5 text-sm leading-relaxed text-ink-secondary text-pretty">
                 <li>
                   <strong className="font-semibold text-ink-primary">
                     Hosted URLs and embeds:
@@ -300,7 +300,7 @@ export default async function HomePage() {
                 runtime adapters.
               </p>
 
-              <ul className="mt-6 space-y-3 border-t border-line-hairline pt-5 text-sm leading-relaxed text-ink-secondary">
+              <ul className="mt-6 space-y-3 border-t border-line-hairline pt-5 text-sm leading-relaxed text-ink-secondary text-pretty">
                 <li>
                   <strong className="font-semibold text-ink-primary">
                     Multi-tenant RBAC:

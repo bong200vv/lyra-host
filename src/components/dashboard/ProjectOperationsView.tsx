@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { STATUS_META, getFormatMeta } from "@/components/studio/types";
 import { Badge } from "@/components/ui/Badge";
@@ -12,6 +13,7 @@ import { ProjectDomainsPanel } from "./ProjectDomainsPanel";
 import { ProjectPublishPanel } from "./ProjectPublishPanel";
 import {
   VISIBILITY_BADGE_META,
+  normalizeProjectOperationsTab,
   type DashboardProjectItem,
   type ProjectOperationsTabId,
 } from "./types";
@@ -35,18 +37,61 @@ export function ProjectOperationsView({
   role,
   initialTab = "releases",
 }: ProjectOperationsViewProps) {
+  const searchParams = useSearchParams();
+  const urlTabParam = searchParams ? searchParams.get("tab") : null;
+  const resolvedUrlTab = searchParams
+    ? normalizeProjectOperationsTab(urlTabParam ?? undefined)
+    : initialTab;
+
   const [activeTab, setActiveTab] =
-    useState<ProjectOperationsTabId>(initialTab);
+    useState<ProjectOperationsTabId>(resolvedUrlTab);
+  const [projectStatus, setProjectStatus] = useState(project.status);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
-    setActiveTab(initialTab);
-  }, [initialTab]);
+    setProjectStatus(project.status);
+  }, [project.id, project.status]);
+
+  useEffect(() => {
+    const expectedPath = `/dashboard/projects/${encodeURIComponent(project.id)}`;
+    if (
+      typeof window !== "undefined" &&
+      window.location.pathname === expectedPath
+    ) {
+      const windowTabParam = new URLSearchParams(window.location.search).get(
+        "tab",
+      );
+      if (windowTabParam !== urlTabParam) {
+        // Ignore stale low-priority startTransition from an earlier rapid tab change
+        return;
+      }
+    }
+    setActiveTab(resolvedUrlTab);
+  }, [project.id, resolvedUrlTab, urlTabParam]);
 
   const formatMeta = getFormatMeta(project.format);
-  const statusMeta = STATUS_META[project.status] ?? STATUS_META.draft;
+  const statusMeta = STATUS_META[projectStatus] ?? STATUS_META.draft;
   const visMeta =
     VISIBILITY_BADGE_META[project.visibility] ?? VISIBILITY_BADGE_META.public;
+
+  function handleSelectTab(nextTab: ProjectOperationsTabId) {
+    setActiveTab(nextTab);
+    if (typeof window === "undefined") {
+      return;
+    }
+    const expectedPath = `/dashboard/projects/${encodeURIComponent(project.id)}`;
+    if (window.location.pathname !== expectedPath) {
+      return;
+    }
+    const nextUrl =
+      nextTab === "releases"
+        ? expectedPath
+        : `${expectedPath}?tab=${encodeURIComponent(nextTab)}`;
+    const currentFull = `${window.location.pathname}${window.location.search}`;
+    if (currentFull !== nextUrl) {
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }
 
   function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, idx: number) {
     let nextIdx: number | null = null;
@@ -64,7 +109,7 @@ export function ProjectOperationsView({
       event.preventDefault();
       const target = TABS[nextIdx];
       if (target) {
-        setActiveTab(target.id);
+        handleSelectTab(target.id);
         tabRefs.current[nextIdx]?.focus();
       }
     }
@@ -104,7 +149,7 @@ export function ProjectOperationsView({
           >
             Open Studio
           </Link>
-          {project.status === "published" ? (
+          {projectStatus === "published" ? (
             <a
               href={`/s/${project.slug}`}
               target="_blank"
@@ -141,7 +186,7 @@ export function ProjectOperationsView({
               aria-selected={selected}
               aria-controls={`project-op-panel-${tab.id}`}
               tabIndex={selected ? 0 : -1}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => handleSelectTab(tab.id)}
               onKeyDown={(event) => handleTabKeyDown(event, idx)}
               className={[
                 "inline-flex min-h-11 items-center border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors duration-150 ease-editorial focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome",
@@ -170,6 +215,7 @@ export function ProjectOperationsView({
             projectId={project.id}
             workspaceId={project.workspaceId}
             role={role}
+            onProjectMutated={() => setProjectStatus("published")}
           />
         ) : null}
 

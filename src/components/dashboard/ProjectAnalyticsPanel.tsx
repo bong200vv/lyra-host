@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { buttonClasses } from "@/components/ui/Button";
 import {
@@ -19,6 +19,7 @@ const DAY_WINDOWS = [7, 30, 90] as const;
 export function ProjectAnalyticsPanel({
   projectId,
 }: ProjectAnalyticsPanelProps) {
+  const abortRef = useRef<AbortController | null>(null);
   const [days, setDays] = useState<(typeof DAY_WINDOWS)[number]>(30);
   const [analytics, setAnalytics] = useState<AnalyticsSummaryDto | null>(null);
   const [leads, setLeads] = useState<LeadsResponseDto | null>(null);
@@ -26,45 +27,75 @@ export function ProjectAnalyticsPanel({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     setErrorMessage(null);
     try {
       const [analyticsRes, leadsRes] = await Promise.all([
         fetch(
           `/api/analytics?projectId=${encodeURIComponent(projectId)}&days=${days}`,
-          { cache: "no-store" },
+          { signal: controller.signal, cache: "no-store" },
         ),
         fetch(
           `/api/publish/leads?projectId=${encodeURIComponent(projectId)}&format=json`,
-          { cache: "no-store" },
+          { signal: controller.signal, cache: "no-store" },
         ),
       ]);
+      if (controller.signal.aborted) {
+        return;
+      }
 
       if (!analyticsRes.ok) {
         const err = await readApiError(
           analyticsRes,
           "Unable to load analytics summary.",
         );
+        if (controller.signal.aborted) {
+          return;
+        }
         setErrorMessage(err.message);
         return;
       }
 
       const analyticsData = (await analyticsRes.json()) as AnalyticsSummaryDto;
+      if (controller.signal.aborted) {
+        return;
+      }
       setAnalytics(analyticsData);
 
       if (leadsRes.ok) {
         const leadsData = (await leadsRes.json()) as LeadsResponseDto;
+        if (controller.signal.aborted) {
+          return;
+        }
         setLeads(leadsData);
       }
-    } catch {
-      setErrorMessage("Network error while loading analytics.");
+    } catch (err) {
+      if (
+        !controller.signal.aborted &&
+        (err as { name?: string })?.name !== "AbortError"
+      ) {
+        setErrorMessage("Network error while loading analytics.");
+      }
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, [projectId, days]);
 
   useEffect(() => {
     void loadData();
+    return () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
   }, [loadData]);
 
   if (loading && !analytics) {

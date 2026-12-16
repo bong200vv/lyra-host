@@ -8,7 +8,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import type { BillingSummaryPayload } from "@/app/api/billing/service";
 import { setActiveWorkspaceAction } from "@/app/settings/actions";
@@ -23,7 +23,10 @@ import { ProfileSettingsTab } from "./ProfileSettingsTab";
 import { WorkspaceTeamTab } from "./WorkspaceTeamTab";
 import {
   ROLE_LABELS,
+  buildSettingsSearchParams,
+  normalizeSettingsTab,
   readApiError,
+  resolveSettingsWorkspaceFromUrl,
   type SettingsTabId,
   type WorkspaceWithCounts,
 } from "./types";
@@ -53,91 +56,58 @@ export function SettingsClient({
   initialBilling,
   initialTab,
 }: SettingsClientProps) {
-  const router = useRouter();
+  const searchParams = useSearchParams();
+  const searchParamsString = searchParams ? searchParams.toString() : "";
+  const urlTab = searchParams
+    ? normalizeSettingsTab(searchParams.get("tab") ?? undefined)
+    : initialTab;
+  const urlWsId = searchParams
+    ? searchParams.get("workspace")?.trim() || null
+    : null;
+
+  const initialUrlWorkspace = resolveSettingsWorkspaceFromUrl(
+    urlWsId,
+    initialWorkspaces,
+    initialActiveWorkspaceId,
+  );
+
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const syncedInitialWorkspaceIdRef = useRef(initialActiveWorkspaceId);
-  const activeWorkspaceIdRef = useRef(initialActiveWorkspaceId);
-  const activeTabRef = useRef<SettingsTabId>(initialTab);
+  const activeWorkspaceIdRef = useRef(initialUrlWorkspace.workspaceId);
+  // Tracks the workspace whose members & billing have settled (initialized to
+  // initialActiveWorkspaceId, NOT initialUrlWorkspace.workspaceId, so Browser Back
+  // with stale history.state immediately shows Frame-1 urlWsId metadata AND
+  // triggers loadWorkspaceDetails(urlWsId) on mount).
+  const syncedDetailsWorkspaceIdRef = useRef(initialActiveWorkspaceId);
+  const workspacesRef = useRef<WorkspaceWithCounts[]>(initialWorkspaces);
+  const attemptedUnknownUrlWsRef = useRef<string | null>(null);
+  const activeTabRef = useRef<SettingsTabId>(urlTab);
+  const actionInFlightRef = useRef(false);
+  const passwordActionInFlightRef = useRef(false);
+  const pendingTabSyncRef = useRef(false);
   const switchingWorkspaceRef = useRef(false);
   const workspaceSwitchSeqRef = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
   const unmountedRef = useRef(false);
+  const ownReplaceSearchesRef = useRef<Set<string>>(new Set());
+  const lastCommittedSearchRef = useRef(searchParamsString);
+  const serverPropsCommitCountRef = useRef(0);
+  const actionCommitResolverRef = useRef<(() => void) | null>(null);
 
   const [user, setUser] = useState<PublicUser>(initialUser);
   const [workspaces, setWorkspaces] =
     useState<WorkspaceWithCounts[]>(initialWorkspaces);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState(
-    initialActiveWorkspaceId,
+    initialUrlWorkspace.workspaceId,
   );
   const [members, setMembers] =
     useState<WorkspaceMemberWithUser[]>(initialMembers);
   const [billing, setBilling] =
     useState<BillingSummaryPayload>(initialBilling);
-  const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
+  const [activeTab, setActiveTab] = useState<SettingsTabId>(urlTab);
   const [loadingWorkspaceData, setLoadingWorkspaceData] = useState(false);
   const [switchingWorkspace, setSwitchingWorkspace] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
-
-  activeWorkspaceIdRef.current = activeWorkspaceId;
-  activeTabRef.current = activeTab;
-
-  useEffect(() => {
-    unmountedRef.current = false;
-    return () => {
-      unmountedRef.current = true;
-      loadAbortRef.current?.abort();
-      loadAbortRef.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    activeTabRef.current = initialTab;
-    setActiveTab(initialTab);
-  }, [initialTab]);
-
-  useEffect(() => {
-    if (initialActiveWorkspaceId === syncedInitialWorkspaceIdRef.current) {
-      return;
-    }
-    syncedInitialWorkspaceIdRef.current = initialActiveWorkspaceId;
-    if (initialActiveWorkspaceId !== activeWorkspaceIdRef.current) {
-      workspaceSwitchSeqRef.current += 1;
-      switchingWorkspaceRef.current = false;
-      setSwitchingWorkspace(false);
-      loadAbortRef.current?.abort();
-      loadAbortRef.current = null;
-      setLoadingWorkspaceData(false);
-      activeWorkspaceIdRef.current = initialActiveWorkspaceId;
-      setActiveWorkspaceId(initialActiveWorkspaceId);
-      setWorkspaces(initialWorkspaces);
-      setMembers(initialMembers);
-      setBilling(initialBilling);
-    }
-  }, [
-    initialActiveWorkspaceId,
-    initialWorkspaces,
-    initialMembers,
-    initialBilling,
-  ]);
-
-  const activeWorkspace =
-    workspaces.find((ws) => ws.id === activeWorkspaceId) ?? workspaces[0];
-
-  const activePlanConfig = activeWorkspace
-    ? billing.workspace.id === activeWorkspace.id
-      ? billing.planConfig
-      : activeWorkspace.planLimits
-    : billing.planConfig;
-
-  const syncUrl = useCallback(
-    (tab: SettingsTabId, workspaceId: string) => {
-      router.replace(
-        `/settings?tab=${encodeURIComponent(tab)}&workspace=${encodeURIComponent(workspaceId)}`,
-        { scroll: false },
-      );
-    },
-    [router],
-  );
 
   const replaceSettingsAddressBar = useCallback(
     (tab: SettingsTabId, workspaceId: string) => {
@@ -147,13 +117,34 @@ export function SettingsClient({
       ) {
         return;
       }
-      window.history.replaceState(
-        null,
-        "",
-        `/settings?tab=${encodeURIComponent(tab)}&workspace=${encodeURIComponent(workspaceId)}`,
-      );
+      const nextSearch = buildSettingsSearchParams(tab, workspaceId);
+      const nextUrl = `/settings?${nextSearch}`;
+      if (`${window.location.pathname}${window.location.search}` === nextUrl) {
+        return;
+      }
+      ownReplaceSearchesRef.current.add(nextSearch);
+      window.history.replaceState(null, "", nextUrl);
     },
     [],
+  );
+
+  const handlePasswordActionStateChange = useCallback(
+    (busy: boolean) => {
+      passwordActionInFlightRef.current = busy;
+      if (
+        !busy &&
+        !actionInFlightRef.current &&
+        !unmountedRef.current &&
+        pendingTabSyncRef.current
+      ) {
+        pendingTabSyncRef.current = false;
+        replaceSettingsAddressBar(
+          activeTabRef.current,
+          activeWorkspaceIdRef.current,
+        );
+      }
+    },
+    [replaceSettingsAddressBar],
   );
 
   const loadWorkspaceDetails = useCallback(async (workspaceId: string) => {
@@ -188,6 +179,7 @@ export function SettingsClient({
         if (controller.signal.aborted) {
           return;
         }
+        workspacesRef.current = wsData.workspaces;
         setWorkspaces(wsData.workspaces);
       }
 
@@ -230,21 +222,305 @@ export function SettingsClient({
         loadAbortRef.current = null;
       }
       if (!controller.signal.aborted) {
+        syncedDetailsWorkspaceIdRef.current = workspaceId;
         setLoadingWorkspaceData(false);
       }
     }
   }, []);
 
-  async function handleSwitchWorkspace(nextWorkspaceId: string) {
+  const reconcileUnknownUrlWorkspace = useCallback(
+    async (candidateWorkspaceId: string) => {
+      loadAbortRef.current?.abort();
+      const controller = new AbortController();
+      loadAbortRef.current = controller;
+      setLoadingWorkspaceData(true);
+      setGlobalError(null);
+      let matchedWorkspaceId: string | null = null;
+
+      try {
+        const wsListRes = await fetch("/api/workspaces", {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (controller.signal.aborted || !wsListRes.ok) {
+          return;
+        }
+
+        const wsData = (await wsListRes.json()) as {
+          workspaces: WorkspaceWithCounts[];
+        };
+        if (controller.signal.aborted) {
+          return;
+        }
+        workspacesRef.current = wsData.workspaces;
+        setWorkspaces(wsData.workspaces);
+
+        const matched = wsData.workspaces.find(
+          (ws) => ws.id === candidateWorkspaceId,
+        );
+        if (!matched) {
+          attemptedUnknownUrlWsRef.current = candidateWorkspaceId;
+          return;
+        }
+
+        matchedWorkspaceId = matched.id;
+        attemptedUnknownUrlWsRef.current = null;
+        activeWorkspaceIdRef.current = matched.id;
+        setActiveWorkspaceId(matched.id);
+
+        const [membersRes, billingRes] = await Promise.all([
+          fetch(
+            `/api/workspaces/${encodeURIComponent(matched.id)}/members`,
+            { signal: controller.signal, cache: "no-store" },
+          ),
+          fetch(
+            `/api/billing?workspaceId=${encodeURIComponent(matched.id)}`,
+            { signal: controller.signal, cache: "no-store" },
+          ),
+        ]);
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        if (membersRes.ok) {
+          const memData = (await membersRes.json()) as {
+            members: WorkspaceMemberWithUser[];
+            currentUserRole: WorkspaceRole;
+          };
+          if (controller.signal.aborted) {
+            return;
+          }
+          setMembers(memData.members);
+        } else {
+          const err = await readApiError(
+            membersRes,
+            "Unable to load workspace members.",
+          );
+          if (controller.signal.aborted) {
+            return;
+          }
+          setGlobalError(err.message);
+        }
+
+        if (billingRes.ok) {
+          const billData = (await billingRes.json()) as BillingSummaryPayload;
+          if (controller.signal.aborted) {
+            return;
+          }
+          setBilling(billData);
+        }
+      } catch (err) {
+        if (
+          !controller.signal.aborted &&
+          (err as { name?: string })?.name !== "AbortError"
+        ) {
+          setGlobalError("Network error while refreshing workspace settings.");
+        }
+      } finally {
+        if (loadAbortRef.current === controller) {
+          loadAbortRef.current = null;
+        }
+        if (!controller.signal.aborted) {
+          if (matchedWorkspaceId) {
+            syncedDetailsWorkspaceIdRef.current = matchedWorkspaceId;
+          }
+          setLoadingWorkspaceData(false);
+        }
+      }
+    },
+    [],
+  );
+
+  // Effect 0: Keep workspacesRef synced on commit
+  useEffect(() => {
+    workspacesRef.current = workspaces;
+  }, [workspaces]);
+
+  // Effect 1: Mount/unmount & Strict Mode cleanup
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      actionCommitResolverRef.current?.();
+      actionCommitResolverRef.current = null;
+      loadAbortRef.current?.abort();
+      loadAbortRef.current = null;
+    };
+  }, []);
+
+  // Track RSC Flight prop commits so replaceSettingsAddressBar only runs after
+  // HistoryUpdater (useInsertionEffect) updates window.history.state.__PRIVATE_NEXTJS_INTERNALS_TREE.
+  useEffect(() => {
+    serverPropsCommitCountRef.current += 1;
+    const resolve = actionCommitResolverRef.current;
+    if (resolve) {
+      actionCommitResolverRef.current = null;
+      resolve();
+    }
+  }, [
+    initialActiveWorkspaceId,
+    initialWorkspaces,
+    initialMembers,
+    initialBilling,
+  ]);
+
+  // Effect 2: Reactive URL -> Tab sync (S-3 / R8 / D4 / popstate / external nav)
+  useEffect(() => {
+    const prevSearch = lastCommittedSearchRef.current;
+    const isOwnEcho = ownReplaceSearchesRef.current.has(searchParamsString);
+    if (isOwnEcho) {
+      ownReplaceSearchesRef.current.delete(searchParamsString);
+    }
+
+    if (actionInFlightRef.current || passwordActionInFlightRef.current) {
+      if (isOwnEcho || searchParamsString === prevSearch) {
+        lastCommittedSearchRef.current = searchParamsString;
+        return;
+      }
+      // Genuine external navigation (e.g., top-nav <Link href="/settings"> or popstate)
+      // occurred while a Server Action was in flight -> supersede any pending URL flush
+      if (actionInFlightRef.current) {
+        workspaceSwitchSeqRef.current += 1;
+        actionInFlightRef.current = false;
+        switchingWorkspaceRef.current = false;
+        setSwitchingWorkspace(false);
+      }
+      pendingTabSyncRef.current = false;
+    } else {
+      ownReplaceSearchesRef.current.clear();
+    }
+
+    lastCommittedSearchRef.current = searchParamsString;
+
+    if (
+      typeof window !== "undefined" &&
+      window.location.pathname === "/settings"
+    ) {
+      const windowTab = normalizeSettingsTab(
+        new URLSearchParams(window.location.search).get("tab") ?? undefined,
+      );
+      if (windowTab !== urlTab) {
+        // Stale low-priority startTransition from an earlier rapid ArrowRight/click
+        return;
+      }
+    }
+
+    if (urlTab !== activeTabRef.current) {
+      activeTabRef.current = urlTab;
+      setActiveTab(urlTab);
+    }
+  }, [searchParamsString, urlTab]);
+
+  // Effect 3: Server prop initialActiveWorkspaceId sync (runs BEFORE Effect 4;
+  // guards against stale cookie-revalidated SA flight props — S-4)
+  useEffect(() => {
+    if (initialActiveWorkspaceId === syncedInitialWorkspaceIdRef.current) {
+      return;
+    }
+    syncedInitialWorkspaceIdRef.current = initialActiveWorkspaceId;
+    if (actionInFlightRef.current || switchingWorkspaceRef.current) {
+      return;
+    }
+    if (urlWsId && urlWsId !== initialActiveWorkspaceId) {
+      return;
+    }
+    if (initialActiveWorkspaceId !== activeWorkspaceIdRef.current) {
+      workspaceSwitchSeqRef.current += 1;
+      actionInFlightRef.current = false;
+      pendingTabSyncRef.current = false;
+      switchingWorkspaceRef.current = false;
+      setSwitchingWorkspace(false);
+      loadAbortRef.current?.abort();
+      loadAbortRef.current = null;
+      setLoadingWorkspaceData(false);
+      activeWorkspaceIdRef.current = initialActiveWorkspaceId;
+      syncedDetailsWorkspaceIdRef.current = initialActiveWorkspaceId;
+      workspacesRef.current = initialWorkspaces;
+      setActiveWorkspaceId(initialActiveWorkspaceId);
+      setWorkspaces(initialWorkspaces);
+      setMembers(initialMembers);
+      setBilling(initialBilling);
+    }
+  }, [
+    initialActiveWorkspaceId,
+    initialWorkspaces,
+    initialMembers,
+    initialBilling,
+    urlWsId,
+  ]);
+
+  // Effect 4: Reactive URL -> Workspace sync (R6-Settings Browser Back & popstate)
+  useEffect(() => {
+    if (actionInFlightRef.current || switchingWorkspaceRef.current) {
+      return;
+    }
+    if (!urlWsId) {
+      attemptedUnknownUrlWsRef.current = null;
+      return;
+    }
+    if (
+      typeof window !== "undefined" &&
+      window.location.pathname === "/settings"
+    ) {
+      const windowWsId =
+        new URLSearchParams(window.location.search).get("workspace")?.trim() ||
+        null;
+      if (windowWsId !== urlWsId) {
+        return;
+      }
+    }
+
+    const resolved = resolveSettingsWorkspaceFromUrl(
+      urlWsId,
+      workspacesRef.current,
+      activeWorkspaceIdRef.current,
+    );
+
+    if (resolved.status === "known") {
+      attemptedUnknownUrlWsRef.current = null;
+      if (
+        resolved.workspaceId !== activeWorkspaceIdRef.current ||
+        syncedDetailsWorkspaceIdRef.current !== resolved.workspaceId
+      ) {
+        activeWorkspaceIdRef.current = resolved.workspaceId;
+        setActiveWorkspaceId(resolved.workspaceId);
+        void loadWorkspaceDetails(resolved.workspaceId);
+      }
+      return;
+    }
+
+    if (
+      resolved.status === "unknown" &&
+      resolved.requestedWorkspaceId &&
+      attemptedUnknownUrlWsRef.current !== resolved.requestedWorkspaceId
+    ) {
+      void reconcileUnknownUrlWorkspace(resolved.requestedWorkspaceId);
+    }
+  }, [urlWsId, loadWorkspaceDetails, reconcileUnknownUrlWorkspace]);
+
+  const activeWorkspace =
+    workspaces.find((ws) => ws.id === activeWorkspaceId) ?? workspaces[0];
+
+  const activePlanConfig = activeWorkspace
+    ? billing.workspace.id === activeWorkspace.id
+      ? billing.planConfig
+      : activeWorkspace.planLimits
+    : billing.planConfig;
+
+  async function handleSwitchWorkspace(
+    nextWorkspaceId: string,
+  ): Promise<boolean> {
     if (
       nextWorkspaceId === activeWorkspaceIdRef.current ||
       switchingWorkspace ||
       switchingWorkspaceRef.current
     ) {
-      return;
+      return false;
     }
 
     const switchSeq = ++workspaceSwitchSeqRef.current;
+    actionInFlightRef.current = true;
+    pendingTabSyncRef.current = false;
     switchingWorkspaceRef.current = true;
     loadAbortRef.current?.abort();
     loadAbortRef.current = null;
@@ -252,39 +528,95 @@ export function SettingsClient({
     setSwitchingWorkspace(true);
     setGlobalError(null);
 
-    try {
-      const result = await setActiveWorkspaceAction(nextWorkspaceId);
-      if (switchSeq !== workspaceSwitchSeqRef.current || unmountedRef.current) {
-        return;
-      }
-
-      if (!result.ok) {
-        setGlobalError(result.error);
-        return;
-      }
-
-      activeWorkspaceIdRef.current = nextWorkspaceId;
-      setActiveWorkspaceId(nextWorkspaceId);
-
-      // Yield a macrotask so Next.js 15 finishes clearing ACTION_SERVER_ACTION
-      // from actionQueue.pending before replaceState(null, ...) runs
-      // synchronous ACTION_RESTORE to update canonicalUrl with zero RSC fetch.
+    const flushPendingTabAfterFailedAction = async () => {
+      // Wait one macrotask so Next.js 15 finishes clearing ACTION_SERVER_ACTION
+      // from actionQueue.pending before replaceState dispatches ACTION_RESTORE.
       await new Promise<void>((resolve) => {
         setTimeout(resolve, 0);
       });
       if (switchSeq !== workspaceSwitchSeqRef.current || unmountedRef.current) {
         return;
       }
-      replaceSettingsAddressBar(activeTabRef.current, nextWorkspaceId);
+      actionInFlightRef.current = false;
+      if (pendingTabSyncRef.current && !passwordActionInFlightRef.current) {
+        pendingTabSyncRef.current = false;
+        replaceSettingsAddressBar(
+          activeTabRef.current,
+          activeWorkspaceIdRef.current,
+        );
+      }
+    };
 
+    const commitsBeforeAction = serverPropsCommitCountRef.current;
+
+    try {
+      const result = await setActiveWorkspaceAction(nextWorkspaceId);
+      if (switchSeq !== workspaceSwitchSeqRef.current || unmountedRef.current) {
+        return false;
+      }
+
+      if (!result.ok) {
+        setGlobalError(result.error);
+        await flushPendingTabAfterFailedAction();
+        return false;
+      }
+
+      activeWorkspaceIdRef.current = nextWorkspaceId;
+      setActiveWorkspaceId(nextWorkspaceId);
+
+      // Wait until Next.js commits the cookie-revalidated RSC Flight response
+      // (so HistoryUpdater's useInsertionEffect writes the new cache-matching
+      // __PRIVATE_NEXTJS_INTERNALS_TREE into window.history.state) before
+      // replaceState dispatches ACTION_RESTORE; prevents cache-miss lazyData
+      // suspension on subsequent Browser Back.
+      if (serverPropsCommitCountRef.current === commitsBeforeAction) {
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const done = () => {
+            if (settled) {
+              return;
+            }
+            settled = true;
+            clearTimeout(fallbackTimer);
+            if (actionCommitResolverRef.current === done) {
+              actionCommitResolverRef.current = null;
+            }
+            resolve();
+          };
+          const fallbackTimer = setTimeout(done, 150);
+          actionCommitResolverRef.current = done;
+        });
+      }
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+      if (switchSeq !== workspaceSwitchSeqRef.current || unmountedRef.current) {
+        return false;
+      }
+      actionInFlightRef.current = false;
+      if (passwordActionInFlightRef.current) {
+        pendingTabSyncRef.current = true;
+      } else {
+        pendingTabSyncRef.current = false;
+        replaceSettingsAddressBar(activeTabRef.current, nextWorkspaceId);
+      }
+
+      // Phase 2: actionInFlightRef is now false, so tab clicks during
+      // loadWorkspaceDetails sync the address bar immediately.
       await loadWorkspaceDetails(nextWorkspaceId);
+      return (
+        switchSeq === workspaceSwitchSeqRef.current && !unmountedRef.current
+      );
     } catch {
       if (switchSeq !== workspaceSwitchSeqRef.current || unmountedRef.current) {
-        return;
+        return false;
       }
       setGlobalError("Network error while switching workspaces.");
+      await flushPendingTabAfterFailedAction();
+      return false;
     } finally {
       if (switchSeq === workspaceSwitchSeqRef.current) {
+        actionInFlightRef.current = false;
         switchingWorkspaceRef.current = false;
         setSwitchingWorkspace(false);
       }
@@ -292,10 +624,16 @@ export function SettingsClient({
   }
 
   function handleSelectTab(nextTab: SettingsTabId) {
+    if (nextTab === activeTabRef.current) {
+      return;
+    }
     activeTabRef.current = nextTab;
     setActiveTab(nextTab);
-    if (!switchingWorkspaceRef.current) {
-      syncUrl(nextTab, activeWorkspaceIdRef.current);
+    if (actionInFlightRef.current || passwordActionInFlightRef.current) {
+      pendingTabSyncRef.current = true;
+    } else {
+      pendingTabSyncRef.current = false;
+      replaceSettingsAddressBar(nextTab, activeWorkspaceIdRef.current);
     }
   }
 
@@ -325,7 +663,9 @@ export function SettingsClient({
   }
 
   function handleBillingUpdated(nextBilling: BillingSummaryPayload) {
-    setBilling(nextBilling);
+    if (nextBilling.workspace.id === activeWorkspaceIdRef.current) {
+      setBilling(nextBilling);
+    }
     setWorkspaces((prev) =>
       prev.map((ws) =>
         ws.id === nextBilling.workspace.id
@@ -445,7 +785,12 @@ export function SettingsClient({
         aria-labelledby={`settings-tab-${activeTab}`}
       >
         {activeTab === "profile" ? (
-          <ProfileSettingsTab user={user} onUserUpdated={setUser} />
+          <ProfileSettingsTab
+            user={user}
+            switchingWorkspace={switchingWorkspace}
+            onUserUpdated={setUser}
+            onPasswordActionStateChange={handlePasswordActionStateChange}
+          />
         ) : null}
 
         {activeTab === "workspace" ? (
@@ -459,7 +804,11 @@ export function SettingsClient({
             switchingWorkspace={switchingWorkspace}
             onSwitchWorkspace={handleSwitchWorkspace}
             onWorkspaceCreated={handleSwitchWorkspace}
-            onReloadMembers={loadWorkspaceDetails}
+            onReloadMembers={async (targetWsId) => {
+              if (targetWsId === activeWorkspaceIdRef.current) {
+                await loadWorkspaceDetails(targetWsId);
+              }
+            }}
             onOpenBillingTab={() => handleSelectTab("billing")}
           />
         ) : null}
@@ -467,6 +816,11 @@ export function SettingsClient({
         {activeTab === "billing" ? (
           <BillingPlansTab
             billing={billing}
+            switchingWorkspace={
+              switchingWorkspace ||
+              loadingWorkspaceData ||
+              billing.workspace.id !== activeWorkspace.id
+            }
             onBillingUpdated={handleBillingUpdated}
           />
         ) : null}

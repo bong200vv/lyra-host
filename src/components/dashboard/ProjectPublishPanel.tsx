@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ExternalLink, RotateCcw, UploadCloud } from "lucide-react";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
@@ -41,6 +41,11 @@ export function ProjectPublishPanel({
   role,
   onProjectMutated,
 }: ProjectPublishPanelProps) {
+  const abortRef = useRef<AbortController | null>(null);
+  const unmountedRef = useRef(false);
+  const projectIdRef = useRef(projectId);
+  projectIdRef.current = projectId;
+
   const [data, setData] = useState<PublishPanelData | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -52,42 +57,80 @@ export function ProjectPublishPanel({
   const [rollingBackId, setRollingBackId] = useState<string | null>(null);
 
   const canEdit = canEditWorkspace(role);
+  const mutating = publishing || rollingBackId !== null;
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
+  }, []);
 
   const loadPublishState = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     setErrorMessage(null);
     try {
       const res = await fetch(
         `/api/publish?projectId=${encodeURIComponent(projectId)}`,
-        { cache: "no-store" },
+        { signal: controller.signal, cache: "no-store" },
       );
+      if (controller.signal.aborted) {
+        return;
+      }
       if (!res.ok) {
         const err = await readApiError(
           res,
           "Unable to load releases for this showcase.",
         );
+        if (controller.signal.aborted) {
+          return;
+        }
         setErrorMessage(err.message);
         return;
       }
       const payload = (await res.json()) as PublishPanelData;
+      if (controller.signal.aborted) {
+        return;
+      }
       setData(payload);
-    } catch {
-      setErrorMessage("Network error while loading release history.");
+    } catch (err) {
+      if (
+        !controller.signal.aborted &&
+        (err as { name?: string })?.name !== "AbortError"
+      ) {
+        setErrorMessage("Network error while loading release history.");
+      }
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, [projectId]);
 
   useEffect(() => {
     void loadPublishState();
+    return () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
   }, [loadPublishState]);
 
   async function handlePublish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canEdit || publishing) {
+    if (!canEdit || publishing || rollingBackId !== null) {
       return;
     }
 
+    const targetProjectId = projectId;
     setPublishing(true);
     setErrorMessage(null);
     setStatusMessage(null);
@@ -98,16 +141,22 @@ export function ProjectPublishPanel({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          projectId,
+          projectId: targetProjectId,
           commitMessage: commitMessage.trim() || undefined,
         }),
       });
+      if (unmountedRef.current || targetProjectId !== projectIdRef.current) {
+        return;
+      }
 
       if (!res.ok) {
         const err = await readApiError(
           res,
           "Unable to publish release right now.",
         );
+        if (unmountedRef.current || targetProjectId !== projectIdRef.current) {
+          return;
+        }
         if (err.status === 402 || err.code === "STORAGE_QUOTA_EXCEEDED") {
           setStorageQuotaError(true);
         }
@@ -118,24 +167,34 @@ export function ProjectPublishPanel({
       const published = (await res.json()) as {
         release: { versionNumber: number };
       };
+      if (unmountedRef.current || targetProjectId !== projectIdRef.current) {
+        return;
+      }
       setCommitMessage("");
       setStatusMessage(
         `Published release v${published.release.versionNumber} live.`,
       );
       await loadPublishState();
-      onProjectMutated?.();
+      if (!unmountedRef.current && targetProjectId === projectIdRef.current) {
+        onProjectMutated?.();
+      }
     } catch {
-      setErrorMessage("Network error while publishing showcase.");
+      if (!unmountedRef.current && targetProjectId === projectIdRef.current) {
+        setErrorMessage("Network error while publishing showcase.");
+      }
     } finally {
-      setPublishing(false);
+      if (!unmountedRef.current) {
+        setPublishing(false);
+      }
     }
   }
 
   async function handleRollback(releaseId: string, versionNumber: number) {
-    if (!canEdit || rollingBackId) {
+    if (!canEdit || publishing || rollingBackId !== null) {
       return;
     }
 
+    const targetProjectId = projectId;
     setRollingBackId(releaseId);
     setErrorMessage(null);
     setStatusMessage(null);
@@ -145,27 +204,39 @@ export function ProjectPublishPanel({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          projectId,
+          projectId: targetProjectId,
           targetReleaseId: releaseId,
         }),
       });
+      if (unmountedRef.current || targetProjectId !== projectIdRef.current) {
+        return;
+      }
 
       if (!res.ok) {
         const err = await readApiError(
           res,
           "Unable to roll back to that release.",
         );
+        if (unmountedRef.current || targetProjectId !== projectIdRef.current) {
+          return;
+        }
         setErrorMessage(err.message);
         return;
       }
 
       setStatusMessage(`Rolled back live showcase to v${versionNumber}.`);
       await loadPublishState();
-      onProjectMutated?.();
+      if (!unmountedRef.current && targetProjectId === projectIdRef.current) {
+        onProjectMutated?.();
+      }
     } catch {
-      setErrorMessage("Network error while rolling back release.");
+      if (!unmountedRef.current && targetProjectId === projectIdRef.current) {
+        setErrorMessage("Network error while rolling back release.");
+      }
     } finally {
-      setRollingBackId(null);
+      if (!unmountedRef.current) {
+        setRollingBackId(null);
+      }
     }
   }
 
@@ -251,6 +322,7 @@ export function ProjectPublishPanel({
             <Input
               label="Release note (optional)"
               maxLength={200}
+              disabled={mutating}
               value={commitMessage}
               onChange={(event) => setCommitMessage(event.target.value)}
               placeholder="Example: Episode 2 dialogue choices and dusk lighting"
@@ -260,6 +332,7 @@ export function ProjectPublishPanel({
                 type="submit"
                 variant="primary"
                 size="sm"
+                disabled={rollingBackId !== null}
                 loading={publishing}
               >
                 <UploadCloud className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -326,7 +399,7 @@ export function ProjectPublishPanel({
                         variant="secondary"
                         size="sm"
                         loading={rollingBackId === rel.id}
-                        disabled={rollingBackId !== null}
+                        disabled={mutating}
                         onClick={() =>
                           handleRollback(rel.id, rel.versionNumber)
                         }

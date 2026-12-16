@@ -243,12 +243,75 @@ export function normalizeSettingsTab(raw: SearchParamValue): SettingsTabId {
   return "profile";
 }
 
+export function buildSettingsSearchParams(
+  tab: SettingsTabId,
+  workspaceId: string,
+): string {
+  return new URLSearchParams({
+    tab,
+    workspace: workspaceId,
+  }).toString();
+}
+
+export function buildSettingsUrl(
+  tab: SettingsTabId,
+  workspaceId: string,
+): string {
+  return `/settings?${buildSettingsSearchParams(tab, workspaceId)}`;
+}
+
+export interface ResolvedSettingsUrlWorkspace {
+  workspaceId: string;
+  status: "none" | "known" | "unknown";
+  requestedWorkspaceId: string | null;
+}
+
+/**
+ * Classifies the URL `?workspace=` query parameter against the currently loaded
+ * workspace list:
+ * - `"none"`: absent or whitespace-only -> keep fallback (server/cookie workspace)
+ * - `"known"`: matches a workspace in `workspaces` -> reconcile immediately
+ * - `"unknown"`: non-empty ID not yet in `workspaces` -> probe GET /api/workspaces
+ *   first so newly created workspaces reconcile on Browser Back while bogus IDs
+ *   never trigger 403/404 errors.
+ */
+export function resolveSettingsWorkspaceFromUrl(
+  rawUrlWorkspaceId: string | null | undefined,
+  workspaces: ReadonlyArray<{ id: string }>,
+  fallbackWorkspaceId: string,
+): ResolvedSettingsUrlWorkspace {
+  const requested = rawUrlWorkspaceId?.trim() || null;
+  if (!requested) {
+    return {
+      workspaceId: fallbackWorkspaceId,
+      status: "none",
+      requestedWorkspaceId: null,
+    };
+  }
+  const matched = workspaces.find((ws) => ws.id === requested);
+  if (matched) {
+    return {
+      workspaceId: matched.id,
+      status: "known",
+      requestedWorkspaceId: requested,
+    };
+  }
+  return {
+    workspaceId: fallbackWorkspaceId,
+    status: "unknown",
+    requestedWorkspaceId: requested,
+  };
+}
+
 export function normalizeProjectOperationsTab(
   raw: SearchParamValue,
 ): ProjectOperationsTabId {
   const cleaned = firstSearchParam(raw).trim().toLowerCase();
-  if (cleaned === "analytics" || cleaned === "domains") {
-    return cleaned;
+  if (cleaned === "analytics" || cleaned === "leads") {
+    return "analytics";
+  }
+  if (cleaned === "domains") {
+    return "domains";
   }
   return "releases";
 }
@@ -342,6 +405,66 @@ export function buildProjectQuickEditPayload(
   }
 
   return payload;
+}
+
+export interface DashboardInFlightProjectRequest {
+  workspaceId: string;
+  filters: DashboardProjectFilters;
+}
+
+/**
+ * Merges incoming server-provided workspaces with any previously discovered
+ * workspace matching `preserveWorkspaceId`, preventing stale cached history
+ * payloads on Browser Back/Forward from dropping newly created workspaces.
+ */
+export function mergeWorkspaceSummaries(
+  incoming: readonly WorkspaceSummary[],
+  previous: readonly WorkspaceSummary[],
+  preserveWorkspaceId: string,
+): WorkspaceSummary[] {
+  const trimmedId = preserveWorkspaceId.trim();
+  if (!trimmedId || incoming.some((ws) => ws.id === trimmedId)) {
+    return [...incoming];
+  }
+  const preserved = previous.find((ws) => ws.id === trimmedId);
+  return preserved ? [...incoming, preserved] : [...incoming];
+}
+
+/**
+ * Returns true when an incoming `initialData` prop's active workspace conflicts
+ * with an explicit `?workspace=` URL parameter matching another known workspace.
+ * On any fresh `/dashboard?workspace=<KNOWN_ID>` server render, DashboardPage
+ * resolves `activeWorkspace.id === <KNOWN_ID>`, so a mismatch proves `initialData`
+ * came from a stale cached history.state tree after `window.history.replaceState`.
+ */
+export function isStaleInitialWorkspaceForUrl(
+  initialWorkspaceId: string,
+  urlWorkspaceId: string,
+  workspaces: readonly WorkspaceSummary[],
+): boolean {
+  const trimmedUrlId = urlWorkspaceId.trim();
+  return (
+    trimmedUrlId.length > 0 &&
+    trimmedUrlId !== initialWorkspaceId &&
+    workspaces.some((ws) => ws.id === trimmedUrlId)
+  );
+}
+
+/**
+ * Returns true when an active in-flight GET /api/projects request already
+ * matches the target workspace and trimmed filter tuple, preventing programmatic
+ * filter resets during URL reconciliation from aborting and duplicating it.
+ */
+export function isProjectFetchSatisfiedByInFlight(
+  inFlight: DashboardInFlightProjectRequest | null,
+  workspaceId: string,
+  filters: DashboardProjectFilters,
+): boolean {
+  return (
+    inFlight !== null &&
+    inFlight.workspaceId === workspaceId &&
+    areProjectFiltersEqual(inFlight.filters, filters)
+  );
 }
 
 export { firstSearchParam, type SearchParamValue };
