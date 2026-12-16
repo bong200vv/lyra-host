@@ -274,5 +274,75 @@ export function reconcileVisibilityForPlan(
   return visibility;
 }
 
+export interface DashboardProjectFilters {
+  search: string;
+  format: string;
+  status: string;
+}
+
+export const DEFAULT_PROJECT_FILTERS: Readonly<DashboardProjectFilters> = {
+  search: "",
+  format: "all",
+  status: "all",
+};
+
+/**
+ * Compares two dashboard filter states using the same trimmed search semantics
+ * serialized to GET /api/projects query parameters.
+ */
+export function areProjectFiltersEqual(
+  a: DashboardProjectFilters,
+  b: DashboardProjectFilters,
+): boolean {
+  return (
+    a.search.trim() === b.search.trim() &&
+    a.format === b.format &&
+    a.status === b.status
+  );
+}
+
+export interface BuildProjectQuickEditPayloadInput {
+  title: string;
+  tagline: string;
+  visibility: Visibility;
+  currentVisibility: Visibility;
+  accessPassword: string;
+}
+
+export interface ProjectQuickEditPayload {
+  title: string;
+  tagline: string;
+  visibility?: Visibility;
+  accessPassword?: string;
+}
+
+/**
+ * Builds the PATCH /api/projects/[projectId] body for inline Quick Edit.
+ * Omits `visibility` unless the user explicitly changed it or entered a new
+ * access password, so editing title/tagline on an existing private showcase
+ * after a workspace downgrade to Free succeeds cleanly.
+ */
+export function buildProjectQuickEditPayload(
+  input: BuildProjectQuickEditPayloadInput,
+): ProjectQuickEditPayload {
+  const payload: ProjectQuickEditPayload = {
+    title: input.title.trim(),
+    tagline: input.tagline.trim(),
+  };
+
+  const hasNewPassword =
+    input.visibility === "password" && input.accessPassword.trim().length > 0;
+
+  if (input.visibility !== input.currentVisibility || hasNewPassword) {
+    payload.visibility = input.visibility;
+  }
+
+  if (hasNewPassword) {
+    payload.accessPassword = input.accessPassword;
+  }
+
+  return payload;
+}
+
 export { firstSearchParam, type SearchParamValue };
 export type { WorkspaceMemberWithUser };

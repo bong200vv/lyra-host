@@ -22,6 +22,9 @@ import {
 } from "@/app/api/workspaces/[id]/members/[memberId]/route";
 import { POST as createWorkspacePOST } from "@/app/api/workspaces/route";
 import {
+  DEFAULT_PROJECT_FILTERS,
+  areProjectFiltersEqual,
+  buildProjectQuickEditPayload,
   canAdminWorkspace,
   canDeleteProject,
   canEditWorkspace,
@@ -520,11 +523,240 @@ describe("M4 Creator Dashboard, Settings Actions & Team RBAC (F05-UI & F20)", ()
     expect(reconcileVisibilityForPlan("password", false)).toBe("public");
     expect(reconcileVisibilityForPlan("email_gate", false)).toBe("public");
 
-    // Paid plans (Creator / Studio / Enterprise: allowPrivateVisibility = true)
+    // Paid plans (Creator / Studio / Team: allowPrivateVisibility = true)
     expect(reconcileVisibilityForPlan("public", true)).toBe("public");
     expect(reconcileVisibilityForPlan("unlisted", true)).toBe("unlisted");
     expect(reconcileVisibilityForPlan("private", true)).toBe("private");
     expect(reconcileVisibilityForPlan("password", true)).toBe("password");
     expect(reconcileVisibilityForPlan("email_gate", true)).toBe("email_gate");
+  });
+
+  it("compares dashboard project filters using trimmed search semantics (R4/R5 regression)", () => {
+    expect(
+      areProjectFiltersEqual(DEFAULT_PROJECT_FILTERS, {
+        search: "",
+        format: "all",
+        status: "all",
+      }),
+    ).toBe(true);
+    expect(
+      areProjectFiltersEqual(DEFAULT_PROJECT_FILTERS, {
+        search: "   ",
+        format: "all",
+        status: "all",
+      }),
+    ).toBe(true);
+    expect(
+      areProjectFiltersEqual(
+        { search: "torii", format: "all", status: "all" },
+        { search: "  torii  ", format: "all", status: "all" },
+      ),
+    ).toBe(true);
+    expect(
+      areProjectFiltersEqual(
+        { search: "torii", format: "all", status: "all" },
+        DEFAULT_PROJECT_FILTERS,
+      ),
+    ).toBe(false);
+    expect(
+      areProjectFiltersEqual(
+        { search: "", format: "storyboard", status: "all" },
+        DEFAULT_PROJECT_FILTERS,
+      ),
+    ).toBe(false);
+    expect(
+      areProjectFiltersEqual(
+        { search: "", format: "all", status: "draft" },
+        DEFAULT_PROJECT_FILTERS,
+      ),
+    ).toBe(false);
+  });
+
+  it("omits unchanged visibility in Quick Edit payloads so downgraded Free workspaces can edit existing private showcases (R2-F regression)", async () => {
+    // Pure payload builder verification
+    expect(
+      buildProjectQuickEditPayload({
+        title: "  Updated Title  ",
+        tagline: "  Updated Tagline  ",
+        visibility: "private",
+        currentVisibility: "private",
+        accessPassword: "",
+      }),
+    ).toEqual({
+      title: "Updated Title",
+      tagline: "Updated Tagline",
+    });
+
+    expect(
+      buildProjectQuickEditPayload({
+        title: "Password Kept",
+        tagline: "",
+        visibility: "password",
+        currentVisibility: "password",
+        accessPassword: "   ",
+      }),
+    ).toEqual({
+      title: "Password Kept",
+      tagline: "",
+    });
+
+    expect(
+      buildProjectQuickEditPayload({
+        title: "Password Rotated",
+        tagline: "Gate note",
+        visibility: "password",
+        currentVisibility: "password",
+        accessPassword: "NewSecret2026!",
+      }),
+    ).toEqual({
+      title: "Password Rotated",
+      tagline: "Gate note",
+      visibility: "password",
+      accessPassword: "NewSecret2026!",
+    });
+
+    expect(
+      buildProjectQuickEditPayload({
+        title: "Downgrade to Public",
+        tagline: "",
+        visibility: "public",
+        currentVisibility: "private",
+        accessPassword: "",
+      }),
+    ).toEqual({
+      title: "Downgrade to Public",
+      tagline: "",
+      visibility: "public",
+    });
+
+    expect(
+      buildProjectQuickEditPayload({
+        title: "Explicit Private Attempt",
+        tagline: "",
+        visibility: "private",
+        currentVisibility: "public",
+        accessPassword: "",
+      }),
+    ).toEqual({
+      title: "Explicit Private Attempt",
+      tagline: "",
+      visibility: "private",
+    });
+
+    // End-to-end API verification on a downgraded Free workspace
+    const signupRes = await signupPOST(
+      makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
+        email: "downgrade-edit@lyra.test",
+        password: "Password123!",
+        displayName: "Downgrade Creator",
+      }),
+    );
+    expect(signupRes.status).toBe(201);
+    const cookie = extractCookieHeader(signupRes);
+    const { workspace } = (await signupRes.json()) as {
+      workspace: { id: string };
+    };
+
+    // Upgrade to Creator and create both a private project and a public project
+    const upRes = await billingPATCH(
+      makeJsonRequest(
+        "http://localhost:3000/api/billing",
+        "PATCH",
+        { workspaceId: workspace.id, plan: "creator" },
+        cookie,
+      ),
+    );
+    expect(upRes.status).toBe(200);
+
+    const privateCreateRes = await createProjectPOST(
+      makeJsonRequest(
+        "http://localhost:3000/api/projects",
+        "POST",
+        {
+          workspaceId: workspace.id,
+          title: "Private Kyoto Draft",
+          slug: "private-kyoto-draft",
+          visibility: "private",
+        },
+        cookie,
+      ),
+    );
+    expect(privateCreateRes.status).toBe(201);
+    const { project: privateProject } = (await privateCreateRes.json()) as {
+      project: { id: string; visibility: "private" };
+    };
+
+    const publicCreateRes = await createProjectPOST(
+      makeJsonRequest(
+        "http://localhost:3000/api/projects",
+        "POST",
+        {
+          workspaceId: workspace.id,
+          title: "Public Harbor Draft",
+          slug: "public-harbor-draft",
+          visibility: "public",
+        },
+        cookie,
+      ),
+    );
+    expect(publicCreateRes.status).toBe(201);
+    const { project: publicProject } = (await publicCreateRes.json()) as {
+      project: { id: string; visibility: "public" };
+    };
+
+    // Downgrade workspace back to Free
+    const downRes = await billingPATCH(
+      makeJsonRequest(
+        "http://localhost:3000/api/billing",
+        "PATCH",
+        { workspaceId: workspace.id, plan: "free" },
+        cookie,
+      ),
+    );
+    expect(downRes.status).toBe(200);
+
+    // Quick Edit title/tagline on existing private project succeeds (200) & preserves private visibility
+    const editPrivateRes = await patchProjectPATCH(
+      makeJsonRequest(
+        `http://localhost:3000/api/projects/${privateProject.id}`,
+        "PATCH",
+        buildProjectQuickEditPayload({
+          title: "Private Kyoto Director Cut",
+          tagline: "Edited while on Free plan",
+          visibility: "private",
+          currentVisibility: privateProject.visibility,
+          accessPassword: "",
+        }),
+        cookie,
+      ),
+      { params: Promise.resolve({ projectId: privateProject.id }) },
+    );
+    expect(editPrivateRes.status).toBe(200);
+    const editPrivateBody = (await editPrivateRes.json()) as {
+      project: { title: string; tagline: string; visibility: string };
+    };
+    expect(editPrivateBody.project.title).toBe("Private Kyoto Director Cut");
+    expect(editPrivateBody.project.tagline).toBe("Edited while on Free plan");
+    expect(editPrivateBody.project.visibility).toBe("private");
+
+    // Explicitly selecting a paid visibility on a public project in a Free workspace still hits 403
+    const forbiddenUpgradeVis = await patchProjectPATCH(
+      makeJsonRequest(
+        `http://localhost:3000/api/projects/${publicProject.id}`,
+        "PATCH",
+        buildProjectQuickEditPayload({
+          title: "Public Harbor Draft",
+          tagline: "",
+          visibility: "private",
+          currentVisibility: publicProject.visibility,
+          accessPassword: "",
+        }),
+        cookie,
+      ),
+      { params: Promise.resolve({ projectId: publicProject.id }) },
+    );
+    expect(forbiddenUpgradeVis.status).toBe(403);
+    const forbiddenErr = (await forbiddenUpgradeVis.json()) as { code: string };
+    expect(forbiddenErr.code).toBe("PLAN_UPGRADE_REQUIRED");
   });
 });

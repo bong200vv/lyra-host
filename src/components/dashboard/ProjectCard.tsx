@@ -30,6 +30,7 @@ import type { PlanConfig, Visibility, WorkspaceRole } from "@/lib/types";
 import {
   DASHBOARD_CONTROL_CLASSES,
   VISIBILITY_BADGE_META,
+  buildProjectQuickEditPayload,
   canDeleteProject,
   canEditWorkspace,
   readApiError,
@@ -126,14 +127,13 @@ export function ProjectCard({
     setEditError(null);
 
     try {
-      const payload: Record<string, unknown> = {
+      const payload = buildProjectQuickEditPayload({
         title: trimmedTitle,
-        tagline: tagline.trim(),
+        tagline,
         visibility,
-      };
-      if (visibility === "password" && accessPassword.trim().length > 0) {
-        payload.accessPassword = accessPassword;
-      }
+        currentVisibility: project.visibility,
+        accessPassword,
+      });
 
       const res = await fetch(
         `/api/projects/${encodeURIComponent(project.id)}`,

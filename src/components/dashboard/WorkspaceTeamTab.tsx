@@ -26,6 +26,7 @@ export interface WorkspaceTeamTabProps {
   members: WorkspaceMemberWithUser[];
   planConfig: PlanConfig;
   loadingMembers: boolean;
+  switchingWorkspace?: boolean;
   onSwitchWorkspace: (workspaceId: string) => Promise<void>;
   onWorkspaceCreated: (workspaceId: string) => Promise<void>;
   onReloadMembers: (workspaceId: string) => Promise<void>;
@@ -39,6 +40,7 @@ export function WorkspaceTeamTab({
   members,
   planConfig,
   loadingMembers,
+  switchingWorkspace = false,
   onSwitchWorkspace,
   onWorkspaceCreated,
   onReloadMembers,
@@ -312,6 +314,7 @@ export function WorkspaceTeamTab({
                     <Button
                       variant="secondary"
                       size="sm"
+                      disabled={switchingWorkspace}
                       onClick={() => void onSwitchWorkspace(ws.id)}
                     >
                       Switch

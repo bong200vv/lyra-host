@@ -56,6 +56,12 @@ export function SettingsClient({
   const router = useRouter();
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const syncedInitialWorkspaceIdRef = useRef(initialActiveWorkspaceId);
+  const activeWorkspaceIdRef = useRef(initialActiveWorkspaceId);
+  const activeTabRef = useRef<SettingsTabId>(initialTab);
+  const switchingWorkspaceRef = useRef(false);
+  const workspaceSwitchSeqRef = useRef(0);
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const unmountedRef = useRef(false);
 
   const [user, setUser] = useState<PublicUser>(initialUser);
   const [workspaces, setWorkspaces] =
@@ -69,9 +75,23 @@ export function SettingsClient({
     useState<BillingSummaryPayload>(initialBilling);
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
   const [loadingWorkspaceData, setLoadingWorkspaceData] = useState(false);
+  const [switchingWorkspace, setSwitchingWorkspace] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
+  activeWorkspaceIdRef.current = activeWorkspaceId;
+  activeTabRef.current = activeTab;
+
   useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      loadAbortRef.current?.abort();
+      loadAbortRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    activeTabRef.current = initialTab;
     setActiveTab(initialTab);
   }, [initialTab]);
 
@@ -80,10 +100,19 @@ export function SettingsClient({
       return;
     }
     syncedInitialWorkspaceIdRef.current = initialActiveWorkspaceId;
-    setActiveWorkspaceId(initialActiveWorkspaceId);
-    setWorkspaces(initialWorkspaces);
-    setMembers(initialMembers);
-    setBilling(initialBilling);
+    if (initialActiveWorkspaceId !== activeWorkspaceIdRef.current) {
+      workspaceSwitchSeqRef.current += 1;
+      switchingWorkspaceRef.current = false;
+      setSwitchingWorkspace(false);
+      loadAbortRef.current?.abort();
+      loadAbortRef.current = null;
+      setLoadingWorkspaceData(false);
+      activeWorkspaceIdRef.current = initialActiveWorkspaceId;
+      setActiveWorkspaceId(initialActiveWorkspaceId);
+      setWorkspaces(initialWorkspaces);
+      setMembers(initialMembers);
+      setBilling(initialBilling);
+    }
   }, [
     initialActiveWorkspaceId,
     initialWorkspaces,
@@ -93,6 +122,12 @@ export function SettingsClient({
 
   const activeWorkspace =
     workspaces.find((ws) => ws.id === activeWorkspaceId) ?? workspaces[0];
+
+  const activePlanConfig = activeWorkspace
+    ? billing.workspace.id === activeWorkspace.id
+      ? billing.planConfig
+      : activeWorkspace.planLimits
+    : billing.planConfig;
 
   const syncUrl = useCallback(
     (tab: SettingsTabId, workspaceId: string) => {
@@ -104,74 +139,164 @@ export function SettingsClient({
     [router],
   );
 
-  const loadWorkspaceDetails = useCallback(
-    async (workspaceId: string) => {
-      setLoadingWorkspaceData(true);
-      setGlobalError(null);
-      try {
-        const [wsListRes, membersRes, billingRes] = await Promise.all([
-          fetch("/api/workspaces", { cache: "no-store" }),
-          fetch(
-            `/api/workspaces/${encodeURIComponent(workspaceId)}/members`,
-            { cache: "no-store" },
-          ),
-          fetch(
-            `/api/billing?workspaceId=${encodeURIComponent(workspaceId)}`,
-            { cache: "no-store" },
-          ),
-        ]);
-
-        if (wsListRes.ok) {
-          const wsData = (await wsListRes.json()) as {
-            workspaces: WorkspaceWithCounts[];
-          };
-          setWorkspaces(wsData.workspaces);
-        }
-
-        if (membersRes.ok) {
-          const memData = (await membersRes.json()) as {
-            members: WorkspaceMemberWithUser[];
-            currentUserRole: WorkspaceRole;
-          };
-          setMembers(memData.members);
-        } else {
-          const err = await readApiError(
-            membersRes,
-            "Unable to load workspace members.",
-          );
-          setGlobalError(err.message);
-        }
-
-        if (billingRes.ok) {
-          const billData = (await billingRes.json()) as BillingSummaryPayload;
-          setBilling(billData);
-        }
-      } catch {
-        setGlobalError("Network error while refreshing workspace settings.");
-      } finally {
-        setLoadingWorkspaceData(false);
+  const replaceSettingsAddressBar = useCallback(
+    (tab: SettingsTabId, workspaceId: string) => {
+      if (
+        typeof window === "undefined" ||
+        window.location.pathname !== "/settings"
+      ) {
+        return;
       }
+      window.history.replaceState(
+        null,
+        "",
+        `/settings?tab=${encodeURIComponent(tab)}&workspace=${encodeURIComponent(workspaceId)}`,
+      );
     },
     [],
   );
 
-  async function handleSwitchWorkspace(nextWorkspaceId: string) {
+  const loadWorkspaceDetails = useCallback(async (workspaceId: string) => {
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+    setLoadingWorkspaceData(true);
     setGlobalError(null);
-    const result = await setActiveWorkspaceAction(nextWorkspaceId);
-    if (!result.ok) {
-      setGlobalError(result.error);
+    try {
+      const [wsListRes, membersRes, billingRes] = await Promise.all([
+        fetch("/api/workspaces", {
+          signal: controller.signal,
+          cache: "no-store",
+        }),
+        fetch(
+          `/api/workspaces/${encodeURIComponent(workspaceId)}/members`,
+          { signal: controller.signal, cache: "no-store" },
+        ),
+        fetch(
+          `/api/billing?workspaceId=${encodeURIComponent(workspaceId)}`,
+          { signal: controller.signal, cache: "no-store" },
+        ),
+      ]);
+      if (controller.signal.aborted) {
+        return;
+      }
+
+      if (wsListRes.ok) {
+        const wsData = (await wsListRes.json()) as {
+          workspaces: WorkspaceWithCounts[];
+        };
+        if (controller.signal.aborted) {
+          return;
+        }
+        setWorkspaces(wsData.workspaces);
+      }
+
+      if (membersRes.ok) {
+        const memData = (await membersRes.json()) as {
+          members: WorkspaceMemberWithUser[];
+          currentUserRole: WorkspaceRole;
+        };
+        if (controller.signal.aborted) {
+          return;
+        }
+        setMembers(memData.members);
+      } else {
+        const err = await readApiError(
+          membersRes,
+          "Unable to load workspace members.",
+        );
+        if (controller.signal.aborted) {
+          return;
+        }
+        setGlobalError(err.message);
+      }
+
+      if (billingRes.ok) {
+        const billData = (await billingRes.json()) as BillingSummaryPayload;
+        if (controller.signal.aborted) {
+          return;
+        }
+        setBilling(billData);
+      }
+    } catch (err) {
+      if (
+        !controller.signal.aborted &&
+        (err as { name?: string })?.name !== "AbortError"
+      ) {
+        setGlobalError("Network error while refreshing workspace settings.");
+      }
+    } finally {
+      if (loadAbortRef.current === controller) {
+        loadAbortRef.current = null;
+      }
+      if (!controller.signal.aborted) {
+        setLoadingWorkspaceData(false);
+      }
+    }
+  }, []);
+
+  async function handleSwitchWorkspace(nextWorkspaceId: string) {
+    if (
+      nextWorkspaceId === activeWorkspaceIdRef.current ||
+      switchingWorkspace ||
+      switchingWorkspaceRef.current
+    ) {
       return;
     }
 
-    setActiveWorkspaceId(nextWorkspaceId);
-    syncUrl(activeTab, nextWorkspaceId);
-    await loadWorkspaceDetails(nextWorkspaceId);
-    router.refresh();
+    const switchSeq = ++workspaceSwitchSeqRef.current;
+    switchingWorkspaceRef.current = true;
+    loadAbortRef.current?.abort();
+    loadAbortRef.current = null;
+    setLoadingWorkspaceData(false);
+    setSwitchingWorkspace(true);
+    setGlobalError(null);
+
+    try {
+      const result = await setActiveWorkspaceAction(nextWorkspaceId);
+      if (switchSeq !== workspaceSwitchSeqRef.current || unmountedRef.current) {
+        return;
+      }
+
+      if (!result.ok) {
+        setGlobalError(result.error);
+        return;
+      }
+
+      activeWorkspaceIdRef.current = nextWorkspaceId;
+      setActiveWorkspaceId(nextWorkspaceId);
+
+      // Yield a macrotask so Next.js 15 finishes clearing ACTION_SERVER_ACTION
+      // from actionQueue.pending before replaceState(null, ...) runs
+      // synchronous ACTION_RESTORE to update canonicalUrl with zero RSC fetch.
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+      if (switchSeq !== workspaceSwitchSeqRef.current || unmountedRef.current) {
+        return;
+      }
+      replaceSettingsAddressBar(activeTabRef.current, nextWorkspaceId);
+
+      await loadWorkspaceDetails(nextWorkspaceId);
+    } catch {
+      if (switchSeq !== workspaceSwitchSeqRef.current || unmountedRef.current) {
+        return;
+      }
+      setGlobalError("Network error while switching workspaces.");
+    } finally {
+      if (switchSeq === workspaceSwitchSeqRef.current) {
+        switchingWorkspaceRef.current = false;
+        setSwitchingWorkspace(false);
+      }
+    }
   }
 
   function handleSelectTab(nextTab: SettingsTabId) {
+    activeTabRef.current = nextTab;
     setActiveTab(nextTab);
-    syncUrl(nextTab, activeWorkspaceId);
+    if (!switchingWorkspaceRef.current) {
+      syncUrl(nextTab, activeWorkspaceIdRef.current);
+    }
   }
 
   function handleTabKeyDown(
@@ -237,7 +362,7 @@ export function SettingsClient({
             <h1 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink-primary sm:text-3xl">
               Account &amp; Workspace Settings
             </h1>
-            <Badge tone="aizome">{billing.planConfig.name} plan</Badge>
+            <Badge tone="aizome">{activePlanConfig.name} plan</Badge>
             <Badge tone="neutral">{ROLE_LABELS[activeWorkspace.role]}</Badge>
           </div>
           <p className="mt-2 max-w-[65ch] break-words [overflow-wrap:anywhere] text-sm text-ink-secondary">
@@ -254,10 +379,11 @@ export function SettingsClient({
             <select
               id="settings-workspace-select"
               value={activeWorkspace.id}
+              disabled={switchingWorkspace}
               onChange={(event) =>
                 void handleSwitchWorkspace(event.target.value)
               }
-              className="min-h-11 max-w-[16rem] rounded-md border border-line-strong bg-paper-elevated px-3 py-2 text-sm font-medium text-ink-primary focus:border-aizome focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
+              className="min-h-11 max-w-[16rem] rounded-md border border-line-strong bg-paper-elevated px-3 py-2 text-sm font-medium text-ink-primary focus:border-aizome focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome disabled:cursor-not-allowed disabled:opacity-60"
             >
               {workspaces.map((ws) => (
                 <option key={ws.id} value={ws.id}>
@@ -328,8 +454,9 @@ export function SettingsClient({
             workspaces={workspaces}
             activeWorkspace={activeWorkspace}
             members={members}
-            planConfig={billing.planConfig}
+            planConfig={activePlanConfig}
             loadingMembers={loadingWorkspaceData}
+            switchingWorkspace={switchingWorkspace}
             onSwitchWorkspace={handleSwitchWorkspace}
             onWorkspaceCreated={handleSwitchWorkspace}
             onReloadMembers={loadWorkspaceDetails}

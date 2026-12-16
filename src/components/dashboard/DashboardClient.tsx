@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Plus, RotateCcw, Search, Settings, Terminal } from "lucide-react";
 import type { BillingSummaryPayload } from "@/app/api/billing/service";
 import { setActiveWorkspaceAction } from "@/app/settings/actions";
 import { FORMAT_OPTIONS } from "@/components/studio/types";
 import { Badge } from "@/components/ui/Badge";
 import { Button, buttonClasses } from "@/components/ui/Button";
+import { getPlanConfig } from "@/lib/plans";
 import { DashboardSlideOverDrawer } from "./DashboardSlideOverDrawer";
 import { DeleteProjectModal } from "./DeleteProjectModal";
 import { NewShowcaseModal } from "./NewShowcaseModal";
@@ -19,10 +19,13 @@ import { ProjectPublishPanel } from "./ProjectPublishPanel";
 import { QuotaUsageStrip } from "./QuotaUsageStrip";
 import {
   DASHBOARD_CONTROL_CLASSES,
+  DEFAULT_PROJECT_FILTERS,
   ROLE_LABELS,
+  areProjectFiltersEqual,
   canEditWorkspace,
   readApiError,
   type DashboardInitialData,
+  type DashboardProjectFilters,
   type DashboardProjectItem,
 } from "./types";
 
@@ -38,12 +41,13 @@ interface ActiveDrawerState {
 }
 
 export function DashboardClient({ initialData }: DashboardClientProps) {
-  const router = useRouter();
   const newShowcaseBtnRef = useRef<HTMLButtonElement | null>(null);
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const fetchAbortRef = useRef<AbortController | null>(null);
   const didMountFiltersRef = useRef(false);
+  const unmountedRef = useRef(false);
   const activeWorkspaceIdRef = useRef(initialData.activeWorkspace.id);
+  const appliedWorkspaceIdRef = useRef(initialData.activeWorkspace.id);
   const billingWorkspaceIdRef = useRef(initialData.billing.workspace.id);
   const syncedInitialWorkspaceIdRef = useRef(initialData.activeWorkspace.id);
   const switchingWorkspaceRef = useRef(false);
@@ -60,10 +64,14 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
   );
   const [projectCount, setProjectCount] = useState(initialData.projectCount);
 
-  const [search, setSearch] = useState("");
-  const [formatFilter, setFormatFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const filtersRef = useRef({
+  const [search, setSearch] = useState(DEFAULT_PROJECT_FILTERS.search);
+  const [formatFilter, setFormatFilter] = useState(
+    DEFAULT_PROJECT_FILTERS.format,
+  );
+  const [statusFilter, setStatusFilter] = useState(
+    DEFAULT_PROJECT_FILTERS.status,
+  );
+  const filtersRef = useRef<DashboardProjectFilters>({
     search,
     format: formatFilter,
     status: statusFilter,
@@ -73,6 +81,9 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
     format: formatFilter,
     status: statusFilter,
   };
+  const appliedFiltersRef = useRef<DashboardProjectFilters>({
+    ...DEFAULT_PROJECT_FILTERS,
+  });
   const [loadingProjects, setLoadingProjects] = useState(false);
   const [switchingWorkspace, setSwitchingWorkspace] = useState(false);
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
@@ -91,11 +102,15 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
   } | null>(null);
 
   const canEdit = canEditWorkspace(activeWorkspace.role);
+  const activePlanConfig =
+    billing.workspace.id === activeWorkspace.id
+      ? billing.planConfig
+      : getPlanConfig(activeWorkspace.plan);
 
   const fetchWorkspaceProjectsAndBilling = useCallback(
     async (
       workspaceId: string,
-      opts: { search: string; format: string; status: string },
+      opts: DashboardProjectFilters,
       refreshBilling: boolean,
     ) => {
       fetchAbortRef.current?.abort();
@@ -148,6 +163,9 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
             projectsRes,
             "Unable to load showcases for this workspace.",
           );
+          if (controller.signal.aborted) {
+            return;
+          }
           setNotice({ tone: "error", text: err.message });
           return;
         }
@@ -156,24 +174,38 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
           projects: DashboardProjectItem[];
           projectCount: number;
         };
+        if (controller.signal.aborted) {
+          return;
+        }
+        appliedWorkspaceIdRef.current = workspaceId;
+        appliedFiltersRef.current = { ...opts };
         setProjects(projData.projects);
         setProjectCount(projData.projectCount);
 
         if (billingRes && billingRes.ok) {
           const billData = (await billingRes.json()) as BillingSummaryPayload;
+          if (controller.signal.aborted) {
+            return;
+          }
           billingWorkspaceIdRef.current = billData.workspace.id;
           activeWorkspaceIdRef.current = billData.workspace.id;
           setBilling(billData);
           setActiveWorkspace(billData.workspace);
         }
       } catch (err) {
-        if ((err as { name?: string })?.name !== "AbortError") {
+        if (
+          !controller.signal.aborted &&
+          (err as { name?: string })?.name !== "AbortError"
+        ) {
           setNotice({
             tone: "error",
             text: "Network error while refreshing dashboard.",
           });
         }
       } finally {
+        if (fetchAbortRef.current === controller) {
+          fetchAbortRef.current = null;
+        }
         if (!controller.signal.aborted) {
           setLoadingProjects(false);
         }
@@ -187,8 +219,11 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
   }, [activeWorkspace.id]);
 
   useEffect(() => {
+    unmountedRef.current = false;
     return () => {
+      unmountedRef.current = true;
       fetchAbortRef.current?.abort();
+      fetchAbortRef.current = null;
     };
   }, []);
 
@@ -204,9 +239,16 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       switchingWorkspaceRef.current = false;
       setSwitchingWorkspace(false);
       fetchAbortRef.current?.abort();
+      fetchAbortRef.current = null;
       setLoadingProjects(false);
       activeWorkspaceIdRef.current = initialData.activeWorkspace.id;
+      appliedWorkspaceIdRef.current = initialData.activeWorkspace.id;
       billingWorkspaceIdRef.current = initialData.billing.workspace.id;
+      filtersRef.current = { ...DEFAULT_PROJECT_FILTERS };
+      appliedFiltersRef.current = { ...DEFAULT_PROJECT_FILTERS };
+      setSearch(DEFAULT_PROJECT_FILTERS.search);
+      setFormatFilter(DEFAULT_PROJECT_FILTERS.format);
+      setStatusFilter(DEFAULT_PROJECT_FILTERS.status);
       setActiveWorkspace(initialData.activeWorkspace);
       setBilling(initialData.billing);
       setProjects(initialData.projects);
@@ -224,8 +266,25 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       return;
     }
 
+    if (
+      fetchAbortRef.current === null &&
+      areProjectFiltersEqual(filtersRef.current, appliedFiltersRef.current) &&
+      activeWorkspaceIdRef.current === appliedWorkspaceIdRef.current &&
+      billingWorkspaceIdRef.current === activeWorkspaceIdRef.current
+    ) {
+      return;
+    }
+
     const timer = setTimeout(() => {
       if (switchingWorkspaceRef.current) {
+        return;
+      }
+      if (
+        fetchAbortRef.current === null &&
+        areProjectFiltersEqual(filtersRef.current, appliedFiltersRef.current) &&
+        activeWorkspaceIdRef.current === appliedWorkspaceIdRef.current &&
+        billingWorkspaceIdRef.current === activeWorkspaceIdRef.current
+      ) {
         return;
       }
       void fetchWorkspaceProjectsAndBilling(
@@ -245,6 +304,20 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
     fetchWorkspaceProjectsAndBilling,
   ]);
 
+  function replaceDashboardAddressBar(workspaceId: string) {
+    if (
+      typeof window === "undefined" ||
+      window.location.pathname !== "/dashboard"
+    ) {
+      return;
+    }
+    window.history.replaceState(
+      null,
+      "",
+      `/dashboard?workspace=${encodeURIComponent(workspaceId)}`,
+    );
+  }
+
   async function handleWorkspaceChange(nextWorkspaceId: string) {
     if (
       nextWorkspaceId === activeWorkspace.id ||
@@ -262,52 +335,63 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
     }
 
     const switchSeq = ++workspaceSwitchSeqRef.current;
-    const filtersBeforeSwitch = { ...filtersRef.current };
     switchingWorkspaceRef.current = true;
     fetchAbortRef.current?.abort();
+    fetchAbortRef.current = null;
     setLoadingProjects(false);
     setSwitchingWorkspace(true);
     setNotice(null);
 
+    const reconcileActiveWorkspaceFilters = async () => {
+      const latestFilters = { ...filtersRef.current };
+      const currentWorkspaceId = activeWorkspaceIdRef.current;
+      if (
+        !areProjectFiltersEqual(latestFilters, appliedFiltersRef.current) ||
+        appliedWorkspaceIdRef.current !== currentWorkspaceId
+      ) {
+        await fetchWorkspaceProjectsAndBilling(
+          currentWorkspaceId,
+          latestFilters,
+          false,
+        );
+      }
+    };
+
     try {
       const result = await setActiveWorkspaceAction(nextWorkspaceId);
-      if (switchSeq !== workspaceSwitchSeqRef.current) {
+      if (switchSeq !== workspaceSwitchSeqRef.current || unmountedRef.current) {
         return;
       }
-      switchingWorkspaceRef.current = false;
 
       if (!result.ok) {
+        switchingWorkspaceRef.current = false;
         setNotice({ tone: "error", text: result.error });
-        const latestFilters = { ...filtersRef.current };
-        if (
-          latestFilters.search !== filtersBeforeSwitch.search ||
-          latestFilters.format !== filtersBeforeSwitch.format ||
-          latestFilters.status !== filtersBeforeSwitch.status
-        ) {
-          await fetchWorkspaceProjectsAndBilling(
-            activeWorkspaceIdRef.current,
-            latestFilters,
-            false,
-          );
-        }
+        await reconcileActiveWorkspaceFilters();
         return;
       }
 
       activeWorkspaceIdRef.current = found.id;
       setActiveWorkspace(found);
-      router.replace(
-        `/dashboard?workspace=${encodeURIComponent(nextWorkspaceId)}`,
-        { scroll: false },
-      );
+
+      // Yield a macrotask so Next.js 15 finishes clearing ACTION_SERVER_ACTION
+      // from actionQueue.pending before replaceState(null, ...) runs
+      // synchronous ACTION_RESTORE to update canonicalUrl with zero RSC fetch.
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+      if (switchSeq !== workspaceSwitchSeqRef.current || unmountedRef.current) {
+        return;
+      }
+      replaceDashboardAddressBar(nextWorkspaceId);
+      switchingWorkspaceRef.current = false;
 
       await fetchWorkspaceProjectsAndBilling(
         nextWorkspaceId,
         { ...filtersRef.current },
         true,
       );
-      router.refresh();
     } catch {
-      if (switchSeq !== workspaceSwitchSeqRef.current) {
+      if (switchSeq !== workspaceSwitchSeqRef.current || unmountedRef.current) {
         return;
       }
       switchingWorkspaceRef.current = false;
@@ -315,18 +399,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         tone: "error",
         text: "Network error while switching workspaces.",
       });
-      const latestFilters = { ...filtersRef.current };
-      if (
-        latestFilters.search !== filtersBeforeSwitch.search ||
-        latestFilters.format !== filtersBeforeSwitch.format ||
-        latestFilters.status !== filtersBeforeSwitch.status
-      ) {
-        await fetchWorkspaceProjectsAndBilling(
-          activeWorkspaceIdRef.current,
-          latestFilters,
-          false,
-        );
-      }
+      await reconcileActiveWorkspaceFilters();
     } finally {
       if (switchSeq === workspaceSwitchSeqRef.current) {
         switchingWorkspaceRef.current = false;
@@ -430,7 +503,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
             <h1 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink-primary sm:text-3xl">
               Creator Dashboard
             </h1>
-            <Badge tone="aizome">{billing.planConfig.name} plan</Badge>
+            <Badge tone="aizome">{activePlanConfig.name} plan</Badge>
             <Badge tone="neutral">{ROLE_LABELS[activeWorkspace.role]}</Badge>
           </div>
           <p className="mt-2 max-w-[65ch] break-words [overflow-wrap:anywhere] text-sm text-ink-secondary tabular-nums">
@@ -484,7 +557,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
             ref={newShowcaseBtnRef}
             variant="primary"
             size="sm"
-            disabled={!canEdit}
+            disabled={!canEdit || switchingWorkspace}
             onClick={() => setNewModalOpen(true)}
           >
             <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -673,6 +746,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
                     <Button
                       variant="primary"
                       size="md"
+                      disabled={switchingWorkspace}
                       onClick={() => setNewModalOpen(true)}
                     >
                       <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -692,7 +766,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
                 cardIndex={idx}
                 role={activeWorkspace.role}
                 currentUserId={initialData.currentUser.id}
-                planConfig={billing.planConfig}
+                planConfig={activePlanConfig}
                 duplicating={duplicatingId === project.id}
                 onUpdated={handleProjectUpdated}
                 onOpenReleases={(item) =>
@@ -720,7 +794,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         open={newModalOpen}
         workspaceId={activeWorkspace.id}
         workspaceName={activeWorkspace.name}
-        planConfig={billing.planConfig}
+        planConfig={activePlanConfig}
         hostBaseDomain={initialData.hostBaseDomain}
         returnFocusRef={newShowcaseBtnRef}
         onClose={() => setNewModalOpen(false)}
