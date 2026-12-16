@@ -154,6 +154,7 @@ describe("M3 QR Code, Access Gates, Leads CSV & Reactions (F12 & F14)", () => {
           title: "Secret Shrine Gate",
           visibility: "password",
           accessPassword: "torii-secret-1",
+          seedStarter: true,
         },
         owner.cookie,
       ),
@@ -318,7 +319,7 @@ describe("M3 QR Code, Access Gates, Leads CSV & Reactions (F12 & F14)", () => {
       makeJsonRequest(
         "http://localhost:3000/api/projects",
         "POST",
-        { title: "Email Gate Showcase", visibility: "email_gate" },
+        { title: "Email Gate Showcase", visibility: "email_gate", seedStarter: true },
         owner.cookie,
       ),
     );
@@ -416,7 +417,7 @@ describe("M3 QR Code, Access Gates, Leads CSV & Reactions (F12 & F14)", () => {
         makeJsonRequest(
           "http://localhost:3000/api/projects",
           "POST",
-          { title: "Open Sky Showcase", visibility: "public" },
+          { title: "Open Sky Showcase", visibility: "public", seedStarter: true },
           owner.cookie,
         ),
       )
@@ -484,6 +485,7 @@ describe("M3 QR Code, Access Gates, Leads CSV & Reactions (F12 & F14)", () => {
             title: "Locked Reaction Test",
             visibility: "password",
             accessPassword: "open-sesame",
+            seedStarter: true,
           },
           owner.cookie,
         ),

@@ -134,7 +134,7 @@ export function NewShowcaseModal({
       ),
     [worldPack, heroTime, selectedPackMeta],
   );
-  const previewWebpUrl = getWorldBackdropMediaUrls(worldPack, heroTime).webpUrl;
+  const previewWebpUrl = getWorldBackdropMediaUrls(worldPack, heroTime).thumbUrl;
 
   if (!open) {
     return null;
@@ -175,6 +175,7 @@ export function NewShowcaseModal({
         coverAccent: selectedPackMeta?.defaultAccent ?? "#c50516",
         tagline: tagline.trim(),
         visibility: effectiveVisibility,
+        seedStarter: true,
       };
       if (slug.trim()) {
         payload.slug = slug.trim().toLowerCase();

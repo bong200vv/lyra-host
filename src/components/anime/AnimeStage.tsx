@@ -1,3 +1,6 @@
+"use client";
+
+import { useId } from "react";
 import Image from "next/image";
 import { ChevronRight } from "lucide-react";
 import {
@@ -73,11 +76,15 @@ export function AnimeStage({
   advanceLabel = "Continue",
   className = "",
 }: AnimeStageProps) {
+  const instanceId = useId();
+  const sanitizedInstanceId = instanceId.replace(/[^a-zA-Z0-9_-]/g, "");
+  const backdropIdPrefix = `stg${sanitizedInstanceId}`.slice(0, 25);
+
   const backdropSvg = renderWorldBackdropSvg(
     scene.worldPack,
     scene.timeOfDay,
     accentColor,
-    { idPrefix: "stg" },
+    { idPrefix: backdropIdPrefix },
   );
   const backdropUri = svgToDataUri(backdropSvg);
 
@@ -114,7 +121,7 @@ export function AnimeStage({
           worldPack={scene.worldPack}
           timeOfDay={scene.timeOfDay}
           fallbackSvgUri={backdropUri}
-          alt={`${scene.title || "Scene"} — ${worldLabel} (${timeLabel})`}
+          alt={`${scene.title || "Scene"}: ${worldLabel} (${timeLabel})`}
           enableVideo={!compact}
         />
 
@@ -197,7 +204,7 @@ export function AnimeStage({
                     key={choice.id}
                     type="button"
                     onClick={() => onChoiceSelect?.(choice)}
-                    className="flex min-h-11 w-full items-center justify-between gap-3 rounded-md border border-stage-border bg-stage-ground px-4 py-2.5 text-left text-sm font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-vermilion hover:bg-vermilion hover:text-paper-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
+                    className="flex min-h-11 w-full items-center justify-between gap-3 rounded-md border border-stage-border bg-stage-ground px-4 py-2.5 text-left text-sm font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-vermilion hover:bg-vermilion hover:text-paper-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink"
                   >
                     <span className="min-w-0 break-words [overflow-wrap:anywhere]">
                       {choice.label}
@@ -229,7 +236,7 @@ export function AnimeStage({
               <button
                 type="button"
                 onClick={onAdvance}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-transparent bg-vermilion px-4 py-2.5 text-sm font-semibold text-paper-elevated transition-colors duration-150 ease-editorial hover:bg-vermilion-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-transparent bg-vermilion px-4 py-2.5 text-sm font-semibold text-paper-elevated transition-colors duration-150 ease-editorial hover:bg-vermilion-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink"
               >
                 <span>{advanceLabel}</span>
                 <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />

@@ -129,7 +129,7 @@ describe("M3 Privacy-First Analytics & SEO / AI Discovery (F15 & F16)", () => {
       makeJsonRequest(
         "http://localhost:3000/api/projects",
         "POST",
-        { title: "Analytics Shrine" },
+        { title: "Analytics Shrine", seedStarter: true },
         owner.cookie,
       ),
     );
@@ -388,6 +388,7 @@ describe("M3 Privacy-First Analytics & SEO / AI Discovery (F15 & F16)", () => {
           {
             title: spec.title,
             visibility: spec.visibility,
+            seedStarter: true,
             ...(spec.accessPassword ? { accessPassword: spec.accessPassword } : {}),
           },
           owner.cookie,
@@ -476,7 +477,7 @@ describe("M3 Privacy-First Analytics & SEO / AI Discovery (F15 & F16)", () => {
       makeJsonRequest(
         "http://localhost:3000/api/projects",
         "POST",
-        { title: "Clean Line Title", visibility: "public" },
+        { title: "Clean Line Title", visibility: "public", seedStarter: true },
         owner.cookie,
       ),
     );
@@ -518,6 +519,7 @@ describe("M3 Privacy-First Analytics & SEO / AI Discovery (F15 & F16)", () => {
           title: "Password Locked Analytics",
           visibility: "password",
           accessPassword: "shrine-pass-99",
+          seedStarter: true,
         },
         owner.cookie,
       ),
@@ -603,6 +605,7 @@ describe("M3 Privacy-First Analytics & SEO / AI Discovery (F15 & F16)", () => {
         {
           title: "Email Locked Analytics",
           visibility: "email_gate",
+          seedStarter: true,
         },
         owner.cookie,
       ),
@@ -670,7 +673,7 @@ describe("M3 Privacy-First Analytics & SEO / AI Discovery (F15 & F16)", () => {
       makeJsonRequest(
         "http://localhost:3000/api/projects",
         "POST",
-        { title: "Free Quota Showcase", visibility: "public" },
+        { title: "Free Quota Showcase", visibility: "public", seedStarter: true },
         freeCookie,
       ),
     );

@@ -1,4 +1,12 @@
-import type { TimeOfDay, WorldPack } from "@/lib/types";
+import {
+  TIME_OF_DAYS,
+  WORLD_PACKS,
+  type TimeOfDay,
+  type WorldPack,
+} from "@/lib/types";
+
+const WORLD_PACK_SET: ReadonlySet<string> = new Set<string>(WORLD_PACKS);
+const TIME_OF_DAY_SET: ReadonlySet<string> = new Set<string>(TIME_OF_DAYS);
 
 /**
  * Primary showcase time-of-day per world pack, matching Wave 1 art direction.
@@ -25,12 +33,32 @@ export const KEY_VISUAL_COVER_SLUGS: ReadonlySet<string> = new Set([
   "kamakura-saltwind-summer",
 ]);
 
+function resolveSafeWorldPack(worldPack: WorldPack): WorldPack {
+  return WORLD_PACK_SET.has(worldPack) ? worldPack : "kyoto_shrine";
+}
+
+function resolveSafeTimeOfDay(timeOfDay: TimeOfDay): TimeOfDay {
+  return TIME_OF_DAY_SET.has(timeOfDay) ? timeOfDay : "dusk";
+}
+
 export function getMediaCdnBaseUrl(): string {
   const raw = process.env.NEXT_PUBLIC_MEDIA_CDN_URL?.trim();
   if (!raw) {
     return "";
   }
-  return raw.replace(/\/+$/, "");
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return "";
+    }
+    if (parsed.username || parsed.password) {
+      return "";
+    }
+    const cleanPath = parsed.pathname.replace(/\/+$/, "");
+    return `${parsed.origin}${cleanPath}`;
+  } catch {
+    return "";
+  }
 }
 
 export interface WorldBackdropMediaUrls {
@@ -43,22 +71,29 @@ export function getWorldBackdropMediaUrls(
   worldPack: WorldPack,
   timeOfDay: TimeOfDay,
 ): WorldBackdropMediaUrls {
+  const safePack = resolveSafeWorldPack(worldPack);
+  const safeTime = resolveSafeTimeOfDay(timeOfDay);
   const base = getMediaCdnBaseUrl();
   return {
-    webpUrl: `${base}/media/backdrops/${worldPack}/${timeOfDay}.webp`,
-    thumbUrl: `${base}/media/backdrops/${worldPack}/${timeOfDay}_thumb.webp`,
-    videoUrl: `${base}/media/backdrops/${worldPack}/${timeOfDay}.mp4`,
+    webpUrl: `${base}/media/backdrops/${safePack}/${safeTime}.webp`,
+    thumbUrl: `${base}/media/backdrops/${safePack}/${safeTime}_thumb.webp`,
+    videoUrl: `${base}/media/backdrops/${safePack}/${safeTime}.mp4`,
   };
 }
 
 export function resolveProjectCoverUrl(
   slug: string,
   worldPack: WorldPack,
-  timeOfDay: TimeOfDay = WORLD_PACK_HERO_TIME[worldPack] ?? "dusk",
+  timeOfDay?: TimeOfDay,
 ): string {
+  const safePack = resolveSafeWorldPack(worldPack);
+  const effectiveTime =
+    timeOfDay !== undefined
+      ? resolveSafeTimeOfDay(timeOfDay)
+      : WORLD_PACK_HERO_TIME[safePack];
   const base = getMediaCdnBaseUrl();
   if (KEY_VISUAL_COVER_SLUGS.has(slug)) {
     return `${base}/media/covers/${encodeURIComponent(slug)}.webp`;
   }
-  return getWorldBackdropMediaUrls(worldPack, timeOfDay).webpUrl;
+  return getWorldBackdropMediaUrls(safePack, effectiveTime).webpUrl;
 }

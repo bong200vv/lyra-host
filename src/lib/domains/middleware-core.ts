@@ -50,6 +50,7 @@ const SUBDOMAIN_BYPASS_PREFIXES = [
   "/_next/",
   "/api/",
   "/fonts/",
+  "/media/",
   "/skill/",
 ] as const;
 

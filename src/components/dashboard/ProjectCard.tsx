@@ -26,6 +26,7 @@ import {
   renderWorldBackdropSvg,
   resolveProjectCoverUrl,
   svgToDataUri,
+  WORLD_PACK_HERO_TIME,
 } from "@/lib/anime-art";
 import type { PlanConfig, Visibility, WorkspaceRole } from "@/lib/types";
 import {
@@ -86,10 +87,16 @@ export function ProjectCard({
     VISIBILITY_BADGE_META[project.visibility] ?? VISIBILITY_BADGE_META.public;
   const worldLabel = getWorldPackLabel(project.coverWorldPack);
 
+  const heroTime = WORLD_PACK_HERO_TIME[project.coverWorldPack] ?? "dusk";
   const fallbackCoverUri = svgToDataUri(
-    renderWorldBackdropSvg(project.coverWorldPack, "dusk", project.coverAccent, {
-      idPrefix: `dc${cardIndex}`,
-    }),
+    renderWorldBackdropSvg(
+      project.coverWorldPack,
+      heroTime,
+      project.coverAccent,
+      {
+        idPrefix: `dc${cardIndex}`,
+      },
+    ),
   );
   const primaryCoverUrl = resolveProjectCoverUrl(
     project.slug,
@@ -312,7 +319,7 @@ export function ProjectCard({
                   size="sm"
                   loading={saving}
                 >
-                  Save metadata
+                  Save changes
                 </Button>
               </div>
             </form>

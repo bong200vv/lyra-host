@@ -34,6 +34,7 @@ const createSceneSchema = z.object({
     .trim()
     .min(1, "Scene title is required.")
     .max(120, "Scene title must be at most 120 characters."),
+  orderIndex: z.number().int().min(0).max(MAX_SCENES_PER_PROJECT).optional(),
   worldPack: z.enum(WORLD_PACKS).optional(),
   timeOfDay: z.enum(TIME_OF_DAYS).optional().default("dusk"),
   atmosphere: z.enum(ATMOSPHERES).optional().default("none"),
@@ -122,18 +123,55 @@ export async function POST(
         );
         assertChoicesTargetsBelongToProject(tx, projectId, normalizedChoices);
 
-        const maxOrderRow = tx
-          .select({
-            maxOrder: sql<number | null>`max(${scenes.orderIndex})`,
-          })
-          .from(scenes)
-          .where(eq(scenes.projectId, projectId))
-          .get();
+        let nextOrderIndex: number;
+        if (parsed.orderIndex !== undefined) {
+          const existingScenes = tx
+            .select({ id: scenes.id, orderIndex: scenes.orderIndex })
+            .from(scenes)
+            .where(eq(scenes.projectId, projectId))
+            .orderBy(asc(scenes.orderIndex), asc(scenes.createdAt), asc(scenes.id))
+            .all();
 
-        const nextOrderIndex =
-          maxOrderRow && typeof maxOrderRow.maxOrder === "number"
-            ? maxOrderRow.maxOrder + 1
-            : 0;
+          const insertAt = Math.max(
+            0,
+            Math.min(parsed.orderIndex, existingScenes.length),
+          );
+          nextOrderIndex = insertAt;
+
+          // Update shifted trailing scenes in reverse order, then normalize leading indices
+          for (let i = existingScenes.length - 1; i >= insertAt; i -= 1) {
+            const item = existingScenes[i];
+            const targetIdx = i + 1;
+            if (item && item.orderIndex !== targetIdx) {
+              tx.update(scenes)
+                .set({ orderIndex: targetIdx, updatedAt: nowIso })
+                .where(eq(scenes.id, item.id))
+                .run();
+            }
+          }
+          for (let i = 0; i < insertAt; i += 1) {
+            const item = existingScenes[i];
+            if (item && item.orderIndex !== i) {
+              tx.update(scenes)
+                .set({ orderIndex: i, updatedAt: nowIso })
+                .where(eq(scenes.id, item.id))
+                .run();
+            }
+          }
+        } else {
+          const maxOrderRow = tx
+            .select({
+              maxOrder: sql<number | null>`max(${scenes.orderIndex})`,
+            })
+            .from(scenes)
+            .where(eq(scenes.projectId, projectId))
+            .get();
+
+          nextOrderIndex =
+            maxOrderRow && typeof maxOrderRow.maxOrder === "number"
+              ? maxOrderRow.maxOrder + 1
+              : 0;
+        }
 
         const speakerName =
           parsed.speakerName !== undefined

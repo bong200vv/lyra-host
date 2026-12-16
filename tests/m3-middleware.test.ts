@@ -181,6 +181,9 @@ describe("M3 Edge Middleware, Subdomains & Security Headers (F13)", () => {
       "/_next/static/chunk.js",
       "/api/health",
       "/fonts/manrope-latin.woff2",
+      "/media/backdrops/kyoto_shrine/dusk.webp",
+      "/media/backdrops/kyoto_shrine/dusk.mp4",
+      "/media/covers/vermilion-torii-oath.webp",
       "/favicon.ico",
       "/sitemap.xml",
     ];
@@ -294,6 +297,7 @@ describe("M3 Edge Middleware, Subdomains & Security Headers (F13)", () => {
           title: "Confidential Shrine Lore",
           visibility: "private",
           allowEmbed: false,
+          seedStarter: true,
         },
         ownerCookie,
       ),

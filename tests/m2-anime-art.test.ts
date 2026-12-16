@@ -1,6 +1,9 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   escapeXml,
+  getMediaCdnBaseUrl,
   getWorldBackdropMediaUrls,
   KEY_VISUAL_COVER_SLUGS,
   makeDeterministicId,
@@ -18,6 +21,8 @@ import {
   TIME_OF_DAYS,
   WORLD_PACKS,
   type CharacterAppearance,
+  type TimeOfDay,
+  type WorldPack,
 } from "@/lib/types";
 
 describe("F07 Lyra Anime Cel Art Engine", () => {
@@ -278,8 +283,67 @@ describe("F07 Lyra Anime Cel Art Engine", () => {
       expect(getWorldBackdropMediaUrls("sakura_rail", "dusk").videoUrl).toBe(
         "https://cdn.lyra.host/media/backdrops/sakura_rail/dusk.mp4",
       );
-      expect(resolveProjectCoverUrl("last-train-to-sakuragaoka", "sakura_rail", "dusk")).toBe(
-        "https://cdn.lyra.host/media/covers/last-train-to-sakuragaoka.webp",
+      expect(
+        resolveProjectCoverUrl("last-train-to-sakuragaoka", "sakura_rail", "dusk"),
+      ).toBe("https://cdn.lyra.host/media/covers/last-train-to-sakuragaoka.webp");
+    } finally {
+      if (prev === undefined) {
+        delete process.env.NEXT_PUBLIC_MEDIA_CDN_URL;
+      } else {
+        process.env.NEXT_PUBLIC_MEDIA_CDN_URL = prev;
+      }
+    }
+  });
+
+  it("hardens getMediaCdnBaseUrl against unsafe protocols/credentials and guards invalid runtime pack/time inputs", () => {
+    const prev = process.env.NEXT_PUBLIC_MEDIA_CDN_URL;
+    try {
+      delete process.env.NEXT_PUBLIC_MEDIA_CDN_URL;
+      expect(getMediaCdnBaseUrl()).toBe("");
+
+      process.env.NEXT_PUBLIC_MEDIA_CDN_URL = "   ";
+      expect(getMediaCdnBaseUrl()).toBe("");
+
+      process.env.NEXT_PUBLIC_MEDIA_CDN_URL = "https://cdn.lyra.host///";
+      expect(getMediaCdnBaseUrl()).toBe("https://cdn.lyra.host");
+
+      process.env.NEXT_PUBLIC_MEDIA_CDN_URL = "https://cdn.lyra.host/assets/?v=1#top";
+      expect(getMediaCdnBaseUrl()).toBe("https://cdn.lyra.host/assets");
+
+      process.env.NEXT_PUBLIC_MEDIA_CDN_URL = "http://127.0.0.1:8080/media-root/";
+      expect(getMediaCdnBaseUrl()).toBe("http://127.0.0.1:8080/media-root");
+
+      const unsafeUrls = [
+        "javascript:alert(1)",
+        "data:text/html,<script>alert(1)</script>",
+        "//evil.example.com",
+        "cdn.lyra.host",
+        "ftp://cdn.lyra.host/assets",
+        "https://user:pass@cdn.lyra.host",
+        "https://user@cdn.lyra.host",
+        "https://:pass@cdn.lyra.host",
+      ];
+      for (const bad of unsafeUrls) {
+        process.env.NEXT_PUBLIC_MEDIA_CDN_URL = bad;
+        expect(getMediaCdnBaseUrl()).toBe("");
+        expect(getWorldBackdropMediaUrls("kyoto_shrine", "dusk").webpUrl).toBe(
+          "/media/backdrops/kyoto_shrine/dusk.webp",
+        );
+      }
+
+      delete process.env.NEXT_PUBLIC_MEDIA_CDN_URL;
+      const unsafePack = "../etc/passwd" as unknown as WorldPack;
+      const unsafeTime = "midnight" as unknown as TimeOfDay;
+      expect(getWorldBackdropMediaUrls(unsafePack, unsafeTime)).toEqual({
+        webpUrl: "/media/backdrops/kyoto_shrine/dusk.webp",
+        thumbUrl: "/media/backdrops/kyoto_shrine/dusk_thumb.webp",
+        videoUrl: "/media/backdrops/kyoto_shrine/dusk.mp4",
+      });
+      expect(resolveProjectCoverUrl("unmapped-story", unsafePack)).toBe(
+        "/media/backdrops/kyoto_shrine/dusk.webp",
+      );
+      expect(resolveProjectCoverUrl("unmapped-story", "shibuya_rain", unsafeTime)).toBe(
+        "/media/backdrops/shibuya_rain/dusk.webp",
       );
     } finally {
       if (prev === undefined) {
@@ -287,6 +351,57 @@ describe("F07 Lyra Anime Cel Art Engine", () => {
       } else {
         process.env.NEXT_PUBLIC_MEDIA_CDN_URL = prev;
       }
+    }
+  });
+
+  it("ships all 78/78 Wave 1 media files under public/media/** as non-empty assets on disk", () => {
+    const publicDir = path.join(process.cwd(), "public");
+    const verifiedPaths = new Set<string>();
+
+    for (const pack of WORLD_PACKS) {
+      for (const timeOfDay of TIME_OF_DAYS) {
+        const urls = getWorldBackdropMediaUrls(pack, timeOfDay);
+        for (const relUrl of [urls.webpUrl, urls.thumbUrl, urls.videoUrl]) {
+          const absPath = path.join(publicDir, relUrl.replace(/^\/+/, ""));
+          expect(fs.existsSync(absPath), `Missing backdrop asset: ${relUrl}`).toBe(
+            true,
+          );
+          const stat = fs.statSync(absPath);
+          expect(stat.isFile()).toBe(true);
+          expect(stat.size).toBeGreaterThan(0);
+          verifiedPaths.add(absPath);
+        }
+      }
+    }
+
+    for (const slug of KEY_VISUAL_COVER_SLUGS) {
+      const relUrl = resolveProjectCoverUrl(slug, "kyoto_shrine");
+      expect(relUrl).toBe(`/media/covers/${slug}.webp`);
+      const absPath = path.join(publicDir, relUrl.replace(/^\/+/, ""));
+      expect(fs.existsSync(absPath), `Missing cover asset: ${relUrl}`).toBe(true);
+      const stat = fs.statSync(absPath);
+      expect(stat.isFile()).toBe(true);
+      expect(stat.size).toBeGreaterThan(0);
+      verifiedPaths.add(absPath);
+    }
+
+    expect(verifiedPaths.size).toBe(78);
+
+    const diskFiles: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (entry.isFile()) {
+          diskFiles.push(full);
+        }
+      }
+    };
+    walk(path.join(publicDir, "media"));
+    expect(diskFiles.length).toBe(78);
+    for (const file of diskFiles) {
+      expect(verifiedPaths.has(file)).toBe(true);
     }
   });
 });

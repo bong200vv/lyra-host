@@ -115,6 +115,7 @@ describe("F09 Project, Scene, Character, Duplicate & Fork CRUD APIs", () => {
           visibility: "password",
           accessPassword: "secret-pass",
           coverAccent: "#C50516",
+          seedStarter: true,
         },
         creator.cookie,
       ),
@@ -750,7 +751,7 @@ describe("F09 Project, Scene, Character, Duplicate & Fork CRUD APIs", () => {
       makeJsonRequest(
         "http://localhost:3000/api/projects",
         "POST",
-        { title: "Project One" },
+        { title: "Project One", seedStarter: true },
         user.cookie,
       ),
     );
@@ -764,7 +765,7 @@ describe("F09 Project, Scene, Character, Duplicate & Fork CRUD APIs", () => {
       makeJsonRequest(
         "http://localhost:3000/api/projects",
         "POST",
-        { title: "Project Two" },
+        { title: "Project Two", seedStarter: true },
         user.cookie,
       ),
     );

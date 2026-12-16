@@ -538,7 +538,7 @@ export function AiAssistTab({
             htmlFor="ai-creative-brief"
             className="mb-1.5 block text-sm font-semibold text-ink-primary"
           >
-            Creative brief
+            Creative prompt
           </label>
           <textarea
             id="ai-creative-brief"

@@ -38,7 +38,11 @@ const signupSchema = z.object({
   password: z
     .string()
     .min(8, "Password must be at least 8 characters")
-    .max(128),
+    .max(128, "Password must be at most 128 characters")
+    .refine(
+      (val) => val.trim().length > 0,
+      "Password cannot be whitespace only",
+    ),
   displayName: z
     .string()
     .trim()

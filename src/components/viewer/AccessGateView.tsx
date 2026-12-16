@@ -64,10 +64,7 @@ export function AccessGateView({ mode, projectId, slug }: AccessGateViewProps) {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-stage-ground px-4 py-12">
       <main id="main-content" className="w-full max-w-md">
-        <section
-          aria-labelledby="access-gate-heading"
-          className="rounded-lg border border-line-hairline bg-paper-elevated p-6 text-ink-primary shadow-stage sm:p-8"
-        >
+        <div className="rounded-lg border border-line-hairline bg-paper-elevated p-6 text-ink-primary shadow-stage sm:p-8">
           <div className="flex items-center gap-3">
             <span
               className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-aizome-soft text-aizome"
@@ -79,10 +76,7 @@ export function AccessGateView({ mode, projectId, slug }: AccessGateViewProps) {
                 <Mail className="h-5 w-5" />
               )}
             </span>
-            <h1
-              id="access-gate-heading"
-              className="font-display text-2xl font-bold tracking-[-0.02em] text-ink-primary"
-            >
+            <h1 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink-primary">
               {mode === "password"
                 ? "Password required"
                 : "Enter your email to continue"}
@@ -152,7 +146,7 @@ export function AccessGateView({ mode, projectId, slug }: AccessGateViewProps) {
               Return to lyra.host
             </Link>
           </div>
-        </section>
+        </div>
       </main>
     </div>
   );

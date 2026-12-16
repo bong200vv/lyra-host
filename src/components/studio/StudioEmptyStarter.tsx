@@ -53,6 +53,7 @@ export function StudioEmptyStarter({
           title: trimmed,
           format,
           coverWorldPack: worldPack,
+          seedStarter: true,
         }),
       });
       if (!res.ok) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Image from "next/image";
 
 export interface FallbackArtworkImageProps {
@@ -20,11 +20,8 @@ export function FallbackArtworkImage({
   height,
   className = "h-full w-full object-cover",
 }: FallbackArtworkImageProps) {
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    setFailed(false);
-  }, [primarySrc]);
+  const [failedPrimarySrc, setFailedPrimarySrc] = useState<string | null>(null);
+  const failed = failedPrimarySrc === primarySrc;
 
   return (
     <Image
@@ -35,7 +32,7 @@ export function FallbackArtworkImage({
       unoptimized
       onError={() => {
         if (!failed) {
-          setFailed(true);
+          setFailedPrimarySrc(primarySrc);
         }
       }}
       className={className}

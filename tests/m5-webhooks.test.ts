@@ -409,7 +409,7 @@ describe("M5 Signed Webhooks, SSRF Guard, Delivery Persistence & Lifecycle Hooks
       makeJsonRequest(
         "http://localhost:3000/api/projects",
         "POST",
-        { title: "Webhook Lifecycle Drama", visibility: "email_gate" },
+        { title: "Webhook Lifecycle Drama", visibility: "email_gate", seedStarter: true },
         owner.cookie,
       ),
     );

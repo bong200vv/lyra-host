@@ -252,7 +252,7 @@ export function MarketingHeaderNav({
                     : buttonClasses({ variant: "primary", size: "sm" })
                 }
               >
-                Start free
+                Start studio
               </Link>
             </>
           )}
@@ -382,7 +382,7 @@ export function MarketingHeaderNav({
                         })
                   }
                 >
-                  Start free
+                  Start studio
                 </Link>
               </>
             )}

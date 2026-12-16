@@ -10,7 +10,7 @@ export interface DeleteProjectModalProps {
   project: DashboardProjectItem | null;
   returnFocusRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
-  onDeleted: (projectId: string, title: string, workspaceId: string) => void;
+  onDeleted: (projectId: string, workspaceId: string) => void;
 }
 
 /**
@@ -93,7 +93,7 @@ export function DeleteProjectModal({
         return;
       }
 
-      onDeleted(target.id, target.title, target.workspaceId);
+      onDeleted(target.id, target.workspaceId);
     } catch {
       if (!unmountedRef.current) {
         setErrorMessage("Network error while deleting showcase. Please retry.");

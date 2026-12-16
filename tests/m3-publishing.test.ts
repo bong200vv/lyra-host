@@ -112,7 +112,7 @@ describe("M3 Publishing Pipeline, Releases & Rollback (F11)", () => {
       makeJsonRequest(
         "http://localhost:3000/api/projects",
         "POST",
-        { title: "Crimson Lantern Chronicle", format: "visual_novel" },
+        { title: "Crimson Lantern Chronicle", format: "visual_novel", seedStarter: true },
         owner.cookie,
       ),
     );
@@ -314,7 +314,7 @@ describe("M3 Publishing Pipeline, Releases & Rollback (F11)", () => {
       makeJsonRequest(
         "http://localhost:3000/api/projects",
         "POST",
-        { title: "Project Alpha" },
+        { title: "Project Alpha", seedStarter: true },
         owner.cookie,
       ),
     );
@@ -327,7 +327,7 @@ describe("M3 Publishing Pipeline, Releases & Rollback (F11)", () => {
       makeJsonRequest(
         "http://localhost:3000/api/projects",
         "POST",
-        { title: "Project Beta" },
+        { title: "Project Beta", seedStarter: true },
         owner.cookie,
       ),
     );
@@ -501,7 +501,7 @@ describe("M3 Publishing Pipeline, Releases & Rollback (F11)", () => {
       makeJsonRequest(
         "http://localhost:3000/api/projects",
         "POST",
-        { title: "Concurrent Release Test" },
+        { title: "Concurrent Release Test", seedStarter: true },
         owner.cookie,
       ),
     );

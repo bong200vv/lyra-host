@@ -182,7 +182,7 @@ export const AI_MODE_OPTIONS = [
     id: "scene_script",
     label: "Scene Draft",
     placeholder:
-      "Example: A tense dusk confrontation beneath the fifth torii gate before rain starts.",
+      "Describe a scene, e.g. a tense dusk confrontation beneath the fifth torii gate before rain starts.",
   },
   {
     id: "character_concept",

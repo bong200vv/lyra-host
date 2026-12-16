@@ -100,6 +100,7 @@ describe("M4 Public Explore, Creator Profiles (/u/[handle]), Hero Demo & Fork (F
             title: `Title ${opts.slug}`,
             slug: opts.slug,
             visibility: opts.visibility,
+            seedStarter: true,
             ...(opts.visibility === "password"
               ? { accessPassword: "secret-pass-2026" }
               : {}),

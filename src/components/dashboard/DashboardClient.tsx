@@ -966,11 +966,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
     });
   }
 
-  function handleProjectDeleted(
-    projectId: string,
-    title: string,
-    workspaceId: string,
-  ) {
+  function handleProjectDeleted(projectId: string, workspaceId: string) {
     setProjectToDelete(null);
     if (workspaceId !== activeWorkspaceIdRef.current) {
       return;
@@ -990,7 +986,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
     );
     setNotice({
       tone: "status",
-      text: `Deleted showcase "${title}".`,
+      text: "Showcase deleted and removed from this workspace.",
     });
   }
 
@@ -998,6 +994,10 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
     search.trim().length > 0 ||
     formatFilter !== "all" ||
     statusFilter !== "all";
+
+  const publishedCount = projects.filter(
+    (item) => item.status === "published",
+  ).length;
 
   return (
     <div className="space-y-8">
@@ -1014,7 +1014,11 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
           <p className="mt-2 max-w-[65ch] break-words [overflow-wrap:anywhere] text-sm text-ink-secondary tabular-nums">
             {isWorkspaceSyncing
               ? `${activeWorkspace.name} · Syncing workspace...`
-              : `${activeWorkspace.name} · ${projectCount} ${projectCount === 1 ? "showcase" : "showcases"} total`}
+              : `${activeWorkspace.name} · ${projectCount} ${projectCount === 1 ? "showcase" : "showcases"} total${
+                  !hasFilters && publishedCount > 0
+                    ? ` · ${publishedCount} published`
+                    : ""
+                }`}
           </p>
         </div>
 
@@ -1146,7 +1150,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
                 type="search"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Title, slug, genre, or tag..."
+                placeholder="Search by showcase, slug, genre, or tag..."
                 maxLength={100}
                 className={`${DASHBOARD_CONTROL_CLASSES} pl-9`}
               />

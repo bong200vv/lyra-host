@@ -19,7 +19,9 @@ import {
   isByokConfigured,
   ProviderError,
   validateAndResolveByokTargetUrl,
+  type GenerateContext,
   type GenerateResult,
+  type GenerationMode,
 } from "@/lib/providers";
 import {
   ATMOSPHERES,
@@ -30,63 +32,125 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const generateRequestSchema = z.object({
-  mode: z.enum(GENERATION_MODES),
-  prompt: z
-    .string()
-    .trim()
-    .min(3, "Prompt must be at least 3 characters.")
-    .max(1500, "Prompt must be at most 1500 characters."),
-  provider: z
-    .enum(["auto", "bedrock", "byok", "lyra_cel"])
-    .optional()
-    .default("auto"),
-  workspaceId: z.string().trim().min(1).max(80).optional(),
-  projectId: z.string().trim().min(1).max(80).optional(),
-  context: z
-    .object({
-      projectTitle: z.string().trim().max(120).optional(),
-      projectFormat: z.enum(PROJECT_FORMATS).optional(),
-      genre: z.string().trim().max(60).optional(),
-      sceneTitle: z.string().trim().max(120).optional(),
-      worldPack: z.enum(WORLD_PACKS).optional(),
-      timeOfDay: z.enum(TIME_OF_DAYS).optional(),
-      atmosphere: z.enum(ATMOSPHERES).optional(),
-      existingCharacters: z
-        .array(
-          z.object({
-            id: z.string().trim().max(80).optional(),
-            name: z.string().trim().min(1).max(80),
-            role: z.string().trim().max(60).optional(),
-          }),
-        )
-        .max(30)
-        .optional(),
-      existingScenes: z
-        .array(
-          z.object({
-            id: z.string().trim().min(1).max(80),
-            title: z.string().trim().min(1).max(120),
-          }),
-        )
-        .max(30)
-        .optional(),
-    })
-    .optional(),
-  byok: z
-    .object({
-      endpoint: z.string().trim().min(1).max(2048),
-      apiKey: z.string().trim().min(1).max(512),
-      model: z.string().trim().min(1).max(120).optional(),
-    })
-    .optional(),
-});
+const GENERATION_KIND_ALIASES = {
+  scene: "scene_script",
+  scene_script: "scene_script",
+  character: "character_concept",
+  character_concept: "character_concept",
+  dialogue: "dialogue_branches",
+  branches: "dialogue_branches",
+  dialogue_branches: "dialogue_branches",
+  art: "art_direction",
+  backdrop: "art_direction",
+  art_direction: "art_direction",
+} as const satisfies Record<string, GenerationMode>;
+
+type GenerationKindAlias = keyof typeof GENERATION_KIND_ALIASES;
+
+const GENERATION_KIND_VALUES: readonly [
+  GenerationKindAlias,
+  ...GenerationKindAlias[],
+] = [
+  "scene",
+  "scene_script",
+  "character",
+  "character_concept",
+  "dialogue",
+  "branches",
+  "dialogue_branches",
+  "art",
+  "backdrop",
+  "art_direction",
+];
+
+const generateRequestSchema = z
+  .object({
+    mode: z.enum(GENERATION_MODES).optional(),
+    kind: z.enum(GENERATION_KIND_VALUES).optional(),
+    prompt: z
+      .string()
+      .trim()
+      .min(3, "Prompt must be at least 3 characters.")
+      .max(1500, "Prompt must be at most 1500 characters."),
+    provider: z
+      .enum(["auto", "bedrock", "byok", "lyra_cel"])
+      .optional()
+      .default("auto"),
+    workspaceId: z.string().trim().min(1).max(80).optional(),
+    projectId: z.string().trim().min(1).max(80).optional(),
+    worldPack: z.enum(WORLD_PACKS).optional(),
+    timeOfDay: z.enum(TIME_OF_DAYS).optional(),
+    atmosphere: z.enum(ATMOSPHERES).optional(),
+    context: z
+      .object({
+        projectTitle: z.string().trim().max(120).optional(),
+        projectFormat: z.enum(PROJECT_FORMATS).optional(),
+        genre: z.string().trim().max(60).optional(),
+        sceneTitle: z.string().trim().max(120).optional(),
+        worldPack: z.enum(WORLD_PACKS).optional(),
+        timeOfDay: z.enum(TIME_OF_DAYS).optional(),
+        atmosphere: z.enum(ATMOSPHERES).optional(),
+        existingCharacters: z
+          .array(
+            z.object({
+              id: z.string().trim().max(80).optional(),
+              name: z.string().trim().min(1).max(80),
+              role: z.string().trim().max(60).optional(),
+            }),
+          )
+          .max(30)
+          .optional(),
+        existingScenes: z
+          .array(
+            z.object({
+              id: z.string().trim().min(1).max(80),
+              title: z.string().trim().min(1).max(120),
+            }),
+          )
+          .max(30)
+          .optional(),
+      })
+      .optional(),
+    byok: z
+      .object({
+        endpoint: z.string().trim().min(1).max(2048),
+        apiKey: z.string().trim().min(1).max(512),
+        model: z.string().trim().min(1).max(120).optional(),
+      })
+      .optional(),
+  })
+  .refine((data) => Boolean(data.mode || data.kind), {
+    message: "Either mode or kind is required.",
+    path: ["mode"],
+  });
 
 export async function POST(req: Request) {
   try {
     const session = await requireAuth(req);
     const body = await parseJsonBody(req);
     const parsed = generateRequestSchema.parse(body);
+
+    const resolvedMode: GenerationMode | undefined =
+      parsed.mode ??
+      (parsed.kind ? GENERATION_KIND_ALIASES[parsed.kind] : undefined);
+
+    if (!resolvedMode) {
+      throw new AuthError(
+        "Either mode or kind is required.",
+        400,
+        "VALIDATION_ERROR",
+      );
+    }
+
+    const mergedContext: GenerateContext | undefined =
+      parsed.context || parsed.worldPack || parsed.timeOfDay || parsed.atmosphere
+        ? {
+            ...(parsed.worldPack ? { worldPack: parsed.worldPack } : {}),
+            ...(parsed.timeOfDay ? { timeOfDay: parsed.timeOfDay } : {}),
+            ...(parsed.atmosphere ? { atmosphere: parsed.atmosphere } : {}),
+            ...(parsed.context ?? {}),
+          }
+        : undefined;
 
     const db = getDb();
     let targetWorkspaceId = parsed.workspaceId ?? session.workspace.id;
@@ -201,10 +265,10 @@ export async function POST(req: Request) {
     let result: GenerateResult;
     try {
       result = await generateCreativeAssist({
-        mode: parsed.mode,
+        mode: resolvedMode,
         prompt: parsed.prompt,
         provider: parsed.provider,
-        context: parsed.context,
+        context: mergedContext,
         byok: parsed.byok,
       });
     } catch (err) {

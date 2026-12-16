@@ -72,6 +72,7 @@ const createProjectSchema = z.object({
   accessPassword: z.string().max(128).nullable().optional(),
   allowEmbed: z.boolean().optional().default(true),
   allowFork: z.boolean().optional().default(true),
+  seedStarter: z.boolean().optional().default(false),
 });
 
 function isProjectStatus(value: string): value is ProjectStatus {
@@ -282,8 +283,6 @@ export async function POST(req: Request) {
         });
 
         const projectId = generateProjectId();
-        const starterCharId = generateCharacterId();
-        const starterSceneId = generateSceneId();
 
         const projectRow: ProjectRow = {
           id: projectId,
@@ -311,58 +310,70 @@ export async function POST(req: Request) {
           updatedAt: nowIso,
         };
 
-        const starterCharacter: CharacterRow = {
-          id: starterCharId,
-          projectId,
-          name: "Sora Takahashi",
-          epithet: "First-Cut Witness",
-          japaneseName: "高橋 宙",
-          role: "Protagonist",
-          bio: "Carries a field notebook of ink sketches and always checks the horizon before stepping into an unmapped scene.",
-          hairStyle: "short_spiky",
-          hairColor: "#1f2430",
-          eyeColor: parsed.coverAccent,
-          accentColor: parsed.coverAccent,
-          outfitStyle: "academy",
-          defaultEmotion: "calm",
-          statsJson: JSON.stringify([
-            { label: "Resolve", value: 82 },
-            { label: "Insight", value: 78 },
-            { label: "Timing", value: 74 },
-          ]),
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        };
-
-        const starterScene: SceneRow = {
-          id: starterSceneId,
-          projectId,
-          orderIndex: 0,
-          title: "Opening Cut",
-          worldPack: parsed.coverWorldPack,
-          timeOfDay: "dusk",
-          atmosphere: "sakura",
-          speakerName: starterCharacter.name,
-          speakerCharacterId: starterCharId,
-          speakerEmotion: "calm",
-          speakerPosition: "center",
-          narration: `Late afternoon light settles across ${parsed.title}, marking the first cut on the production sheet.`,
-          dialogue:
-            '"The stage is set. Let us test the framing and write the first turning point."',
-          choicesJson: "[]",
-          cameraNote: "35mm establishing wide shot easing into a medium portrait.",
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        };
-
         tx.insert(projects).values(projectRow).run();
-        tx.insert(characters).values(starterCharacter).run();
-        tx.insert(scenes).values(starterScene).run();
+
+        const createdCharacters: CharacterRow[] = [];
+        const createdScenes: SceneRow[] = [];
+
+        if (parsed.seedStarter) {
+          const starterCharId = generateCharacterId();
+          const starterSceneId = generateSceneId();
+
+          const starterCharacter: CharacterRow = {
+            id: starterCharId,
+            projectId,
+            name: "Sora Takahashi",
+            epithet: "First-Cut Witness",
+            japaneseName: "高橋 宙",
+            role: "Protagonist",
+            bio: "Carries a field notebook of ink sketches and always checks the horizon before stepping into an unmapped scene.",
+            hairStyle: "short_spiky",
+            hairColor: "#1f2430",
+            eyeColor: parsed.coverAccent,
+            accentColor: parsed.coverAccent,
+            outfitStyle: "academy",
+            defaultEmotion: "calm",
+            statsJson: JSON.stringify([
+              { label: "Resolve", value: 82 },
+              { label: "Insight", value: 78 },
+              { label: "Timing", value: 74 },
+            ]),
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+
+          const starterScene: SceneRow = {
+            id: starterSceneId,
+            projectId,
+            orderIndex: 0,
+            title: "Opening Cut",
+            worldPack: parsed.coverWorldPack,
+            timeOfDay: "dusk",
+            atmosphere: "sakura",
+            speakerName: starterCharacter.name,
+            speakerCharacterId: starterCharId,
+            speakerEmotion: "calm",
+            speakerPosition: "center",
+            narration: `Late afternoon light settles across ${parsed.title}, marking the first cut on the production sheet.`,
+            dialogue:
+              '"The stage is set. Let us test the framing and write the first turning point."',
+            choicesJson: "[]",
+            cameraNote:
+              "35mm establishing wide shot easing into a medium portrait.",
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+
+          tx.insert(characters).values(starterCharacter).run();
+          tx.insert(scenes).values(starterScene).run();
+          createdCharacters.push(starterCharacter);
+          createdScenes.push(starterScene);
+        }
 
         return {
           project: projectRow,
-          character: starterCharacter,
-          scene: starterScene,
+          characters: createdCharacters,
+          scenes: createdScenes,
         };
       },
       { behavior: "immediate" },
@@ -385,8 +396,8 @@ export async function POST(req: Request) {
     return NextResponse.json(
       {
         project: serializeProject(created.project),
-        scenes: [serializeScene(created.scene)],
-        characters: [serializeCharacter(created.character)],
+        scenes: created.scenes.map(serializeScene),
+        characters: created.characters.map(serializeCharacter),
         role,
       },
       { status: 201 },

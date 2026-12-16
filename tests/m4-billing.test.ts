@@ -286,6 +286,7 @@ describe("M4 Commercial Billing API, RBAC & Live Plan Enforcement (F18)", () => 
           {
             title: `Free Project ${i}`,
             slug: `free-toggle-proj-${i}`,
+            seedStarter: true,
           },
           owner.cookie,
         ),
@@ -451,7 +452,7 @@ describe("M4 Commercial Billing API, RBAC & Live Plan Enforcement (F18)", () => 
       makeJsonRequest(
         "http://localhost:3000/api/projects",
         "POST",
-        { title: "Quota Pause Test", slug: "quota-pause-live" },
+        { title: "Quota Pause Test", slug: "quota-pause-live", seedStarter: true },
         owner.cookie,
       ),
     );
