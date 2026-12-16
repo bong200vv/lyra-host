@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { getLocalStorageDir, getS3Config, getStorageDriver } from "@/lib/env";
 import { LocalFsStorageAdapter } from "./local-fs";
 import { S3CompatibleStorageAdapter } from "./s3";
@@ -25,11 +26,16 @@ export function getStorageAdapter(): ObjectStorageAdapter {
   }
 
   const cfg = getS3Config();
+  const secretDigest = crypto
+    .createHash("sha256")
+    .update(cfg.secretAccessKey ?? "", "utf8")
+    .digest("hex");
   const fingerprint = [
     cfg.endpoint ?? "",
     cfg.bucket ?? "",
     cfg.region,
     cfg.accessKeyId ?? "",
+    secretDigest,
     cfg.publicBaseUrl ?? "",
   ].join("|");
 

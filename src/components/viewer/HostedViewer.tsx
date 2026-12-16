@@ -200,7 +200,7 @@ export function HostedViewer({ data }: HostedViewerProps) {
     <div className="flex min-h-screen flex-col bg-stage-ground text-stage-ink">
       <a
         href="#main-content"
-        className="fixed left-4 top-4 z-50 -translate-y-24 rounded-md bg-vermilion px-4 py-2 text-sm font-semibold text-paper-elevated transition-transform duration-150 ease-editorial focus:translate-y-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
+        className="fixed left-4 top-4 z-50 -translate-y-24 rounded-md bg-vermilion px-4 py-2 text-sm font-semibold text-paper-elevated transition-transform duration-150 ease-editorial focus:translate-y-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink"
       >
         Skip to main content
       </a>
@@ -217,7 +217,7 @@ export function HostedViewer({ data }: HostedViewerProps) {
               {/* Plain anchor avoids M3 Next.js Link prefetch 404 before M4 builds /u/[handle] */}
               <a
                 href={`/@${encodeURIComponent(author.handle)}`}
-                className="min-w-0 break-words [overflow-wrap:anywhere] font-semibold text-stage-ink hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
+                className="min-w-0 break-words [overflow-wrap:anywhere] font-semibold text-stage-ink hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink"
               >
                 by {author.displayName} (@{author.handle})
               </a>
@@ -243,7 +243,7 @@ export function HostedViewer({ data }: HostedViewerProps) {
               ref={codexTriggerRef}
               type="button"
               onClick={() => setCodexOpen(true)}
-              className="inline-flex min-h-11 items-center gap-2 rounded-md border border-stage-border bg-stage-ground px-3.5 py-2 text-sm font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-stage-muted hover:bg-stage-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
+              className="inline-flex min-h-11 items-center gap-2 rounded-md border border-stage-border bg-stage-ground px-3.5 py-2 text-sm font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-stage-muted hover:bg-stage-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink"
             >
               <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
@@ -258,7 +258,7 @@ export function HostedViewer({ data }: HostedViewerProps) {
               ref={shareTriggerRef}
               type="button"
               onClick={() => setShareOpen(true)}
-              className="inline-flex min-h-11 items-center gap-2 rounded-md border border-stage-border bg-stage-ground px-3.5 py-2 text-sm font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-stage-muted hover:bg-stage-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
+              className="inline-flex min-h-11 items-center gap-2 rounded-md border border-stage-border bg-stage-ground px-3.5 py-2 text-sm font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-stage-muted hover:bg-stage-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink"
             >
               <Share2 className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Share</span>
@@ -270,7 +270,7 @@ export function HostedViewer({ data }: HostedViewerProps) {
                   type="button"
                   disabled={forking}
                   onClick={() => void handleForkProject()}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-md border border-transparent bg-vermilion px-4 py-2 text-sm font-semibold text-paper-elevated transition-colors duration-150 ease-editorial hover:bg-vermilion-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome disabled:cursor-not-allowed disabled:opacity-60"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-md border border-transparent bg-vermilion px-4 py-2 text-sm font-semibold text-paper-elevated transition-colors duration-150 ease-editorial hover:bg-vermilion-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <GitFork className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{forking ? "Forking..." : "Fork / Remix"}</span>
@@ -278,7 +278,7 @@ export function HostedViewer({ data }: HostedViewerProps) {
               ) : (
                 <Link
                   href={`/login?next=${encodeURIComponent(`/s/${data.slug}`)}`}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-md border border-transparent bg-vermilion px-4 py-2 text-sm font-semibold text-paper-elevated transition-colors duration-150 ease-editorial hover:bg-vermilion-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-md border border-transparent bg-vermilion px-4 py-2 text-sm font-semibold text-paper-elevated transition-colors duration-150 ease-editorial hover:bg-vermilion-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink"
                 >
                   <GitFork className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>Fork / Remix</span>
@@ -289,7 +289,7 @@ export function HostedViewer({ data }: HostedViewerProps) {
             {data.isWorkspaceMember ? (
               <Link
                 href={`/studio/${data.projectId}`}
-                className="inline-flex min-h-11 items-center gap-2 rounded-md border border-stage-border bg-stage-ground px-3.5 py-2 text-sm font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-stage-muted hover:bg-stage-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
+                className="inline-flex min-h-11 items-center gap-2 rounded-md border border-stage-border bg-stage-ground px-3.5 py-2 text-sm font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-stage-muted hover:bg-stage-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink"
               >
                 <Pencil className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Edit in Studio</span>
@@ -342,7 +342,7 @@ export function HostedViewer({ data }: HostedViewerProps) {
                 type="button"
                 disabled={history.length === 0}
                 onClick={handleBackHistory}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-stage-border bg-stage-surface px-3.5 py-2 text-xs font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-stage-muted hover:bg-stage-ground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-stage-border bg-stage-surface px-3.5 py-2 text-xs font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-stage-muted hover:bg-stage-ground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Back</span>
@@ -352,7 +352,7 @@ export function HostedViewer({ data }: HostedViewerProps) {
                 type="button"
                 disabled={safeIndex === 0}
                 onClick={() => navigateToIndex(safeIndex - 1, true)}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-stage-border bg-stage-surface px-3.5 py-2 text-xs font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-stage-muted hover:bg-stage-ground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-stage-border bg-stage-surface px-3.5 py-2 text-xs font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-stage-muted hover:bg-stage-ground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Previous</span>
@@ -362,7 +362,7 @@ export function HostedViewer({ data }: HostedViewerProps) {
                 type="button"
                 disabled={!hasNextScene}
                 onClick={() => navigateToIndex(safeIndex + 1, true)}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-stage-border bg-stage-surface px-3.5 py-2 text-xs font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-stage-muted hover:bg-stage-ground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-stage-border bg-stage-surface px-3.5 py-2 text-xs font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-stage-muted hover:bg-stage-ground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <span>Next</span>
                 <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -371,7 +371,7 @@ export function HostedViewer({ data }: HostedViewerProps) {
               <button
                 type="button"
                 onClick={handleRestart}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-stage-border bg-stage-surface px-3.5 py-2 text-xs font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-stage-muted hover:bg-stage-ground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-stage-border bg-stage-surface px-3.5 py-2 text-xs font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-stage-muted hover:bg-stage-ground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink"
               >
                 <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Restart</span>
@@ -406,7 +406,7 @@ export function HostedViewer({ data }: HostedViewerProps) {
                     aria-current={isActive ? "step" : undefined}
                     onClick={() => navigateToIndex(index, true)}
                     className={[
-                      "inline-flex min-h-11 max-w-full items-center gap-2 rounded-md border px-3.5 py-2 text-left text-sm font-medium transition-colors duration-150 ease-editorial focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome",
+                      "inline-flex min-h-11 max-w-full items-center gap-2 rounded-md border px-3.5 py-2 text-left text-sm font-medium transition-colors duration-150 ease-editorial focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink",
                       isActive
                         ? "border-vermilion bg-vermilion text-paper-elevated"
                         : "border-stage-border bg-stage-surface text-stage-ink hover:border-stage-muted hover:bg-stage-ground",
@@ -489,7 +489,7 @@ export function HostedViewer({ data }: HostedViewerProps) {
           {data.showPlatformBadge ? (
             <Link
               href="/"
-              className="inline-flex min-h-10 items-center gap-2 rounded-md border border-stage-border bg-stage-ground px-3.5 py-2 text-xs font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-vermilion focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
+              className="inline-flex min-h-10 items-center gap-2 rounded-md border border-stage-border bg-stage-ground px-3.5 py-2 text-xs font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-vermilion focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink"
             >
               Hosted on lyra.host
             </Link>

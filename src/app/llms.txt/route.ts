@@ -10,10 +10,14 @@ import {
 
 export const dynamic = "force-dynamic";
 
+function sanitizeMarkdownLine(value: string): string {
+  return value.replace(/[\r\n]+/g, " ").trim();
+}
+
 export async function GET() {
   const baseUrl = getAppUrl();
   const hostBaseDomain = getHostBaseDomain();
-  const legalName = getCompanyLegalName();
+  const legalName = sanitizeMarkdownLine(getCompanyLegalName() ?? "");
 
   const db = getDb();
   const publicShowcases = db
@@ -77,8 +81,10 @@ export async function GET() {
     "## Featured Public Showcases",
     ...(publicShowcases.length > 0
       ? publicShowcases.map((item) => {
-          const summary = item.tagline ? ` — ${item.tagline}` : "";
-          return `- [${item.title}](${baseUrl}/s/${item.slug}) (${item.format})${summary}`;
+          const safeTitle = sanitizeMarkdownLine(item.title) || item.slug;
+          const safeTagline = sanitizeMarkdownLine(item.tagline);
+          const summary = safeTagline ? ` — ${safeTagline}` : "";
+          return `- [${safeTitle}](${baseUrl}/s/${item.slug}) (${item.format})${summary}`;
         })
       : ["- No public showcases published yet."]),
     "",

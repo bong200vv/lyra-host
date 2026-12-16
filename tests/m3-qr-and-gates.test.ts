@@ -1,8 +1,9 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { eq } from "drizzle-orm";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as signupPOST } from "@/app/api/auth/signup/route";
 import { POST as createProjectPOST } from "@/app/api/projects/route";
 import { PATCH as patchProjectPATCH } from "@/app/api/projects/[projectId]/route";
@@ -15,7 +16,9 @@ import {
 } from "@/app/api/publish/reactions/route";
 import { getDb } from "@/db";
 import { projects, reactions, workspaces } from "@/db/schema";
+import { getSessionSecret } from "@/lib/env";
 import {
+  computeUnlockFingerprint,
   createProjectUnlockCookieValue,
   encodeQrMatrix,
   escapeCsvCell,
@@ -217,18 +220,71 @@ describe("M3 QR Code, Access Gates, Leads CSV & Reactions (F12 & F14)", () => {
       }),
     ).toBe(false);
 
-    // Expired or NaN exp fails closed
-    const expiredVal = createProjectUnlockCookieValue(
-      {
-        id: projectRow.id,
-        visibility: "password",
-        accessPasswordHash: projectRow.accessPasswordHash,
-      },
-      1,
+    // Expired, NaN, and null exp values MUST fail closed even with a valid HMAC signature
+    const signCustomPayload = (payload: Record<string, unknown>): string => {
+      const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString(
+        "base64url",
+      );
+      const sigB64 = crypto
+        .createHmac("sha256", getSessionSecret())
+        .update(`lyra-unlock-v1:${payloadB64}`)
+        .digest("base64url");
+      return `${payloadB64}.${sigB64}`;
+    };
+
+    const validFp = computeUnlockFingerprint(
+      "password",
+      projectRow.accessPasswordHash,
     );
-    // Forge an expired/NaN payload check
+    expect(validFp).toBeTruthy();
+
+    const pastExpiredToken = signCustomPayload({
+      v: 1,
+      pid: projectRow.id,
+      kind: "password",
+      fp: validFp,
+      exp: Math.floor(Date.now() / 1000) - 60,
+    });
+    expect(verifyProjectUnlockCookie(pastExpiredToken, projectRow)).toBe(false);
+
+    const nanExpToken = signCustomPayload({
+      v: 1,
+      pid: projectRow.id,
+      kind: "password",
+      fp: validFp,
+      exp: Number.NaN,
+    });
+    expect(verifyProjectUnlockCookie(nanExpToken, projectRow)).toBe(false);
+
+    const nullExpToken = signCustomPayload({
+      v: 1,
+      pid: projectRow.id,
+      kind: "password",
+      fp: validFp,
+      exp: null,
+    });
+    expect(verifyProjectUnlockCookie(nullExpToken, projectRow)).toBe(false);
+
+    // Real 1-second TTL token validates immediately and fails closed once expired
+    const baseNowMs = Date.now();
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(baseNowMs);
+    try {
+      const shortLivedToken = createProjectUnlockCookieValue(
+        {
+          id: projectRow.id,
+          visibility: "password",
+          accessPasswordHash: projectRow.accessPasswordHash,
+        },
+        1,
+      );
+      expect(verifyProjectUnlockCookie(shortLivedToken, projectRow)).toBe(true);
+      nowSpy.mockReturnValue(baseNowMs + 2_000);
+      expect(verifyProjectUnlockCookie(shortLivedToken, projectRow)).toBe(false);
+    } finally {
+      nowSpy.mockRestore();
+    }
+
     expect(verifyProjectUnlockCookie("invalid.sig", projectRow)).toBe(false);
-    expect(verifyProjectUnlockCookie(expiredVal, projectRow)).toBe(true);
 
     // Password rotation IMMEDIATELY invalidates prior unlock cookie!
     const rotateRes = await patchProjectPATCH(

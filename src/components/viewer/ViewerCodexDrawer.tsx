@@ -13,12 +13,16 @@ export interface ViewerCodexDrawerProps {
   onClose: () => void;
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function ViewerCodexDrawer({
   open,
   characters,
   returnFocusRef,
   onClose,
 }: ViewerCodexDrawerProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const wasOpenRef = useRef(false);
 
@@ -31,6 +35,40 @@ export function ViewerCodexDrawer({
         if (event.key === "Escape") {
           event.preventDefault();
           onClose();
+          return;
+        }
+
+        if (event.key === "Tab") {
+          const container = dialogRef.current;
+          if (!container) {
+            return;
+          }
+          const focusables = Array.from(
+            container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+          ).filter(
+            (el) =>
+              !el.hasAttribute("aria-hidden") &&
+              !el.closest('[aria-hidden="true"]'),
+          );
+
+          if (focusables.length === 0) {
+            event.preventDefault();
+            return;
+          }
+
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          const active = document.activeElement as HTMLElement | null;
+
+          if (event.shiftKey) {
+            if (!active || !container.contains(active) || active === first) {
+              event.preventDefault();
+              last.focus();
+            }
+          } else if (!active || !container.contains(active) || active === last) {
+            event.preventDefault();
+            first.focus();
+          }
         }
       };
       window.addEventListener("keydown", handleKeyDown);
@@ -63,7 +101,10 @@ export function ViewerCodexDrawer({
         onClick={onClose}
       />
 
-      <div className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-line-hairline bg-paper-elevated text-ink-primary shadow-lifted">
+      <div
+        ref={dialogRef}
+        className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-line-hairline bg-paper-elevated text-ink-primary shadow-lifted"
+      >
         <div className="flex items-center justify-between gap-3 border-b border-line-hairline px-5 py-4">
           <h2
             id="viewer-codex-heading"

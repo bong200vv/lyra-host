@@ -386,4 +386,115 @@ describe("M3 Edge Middleware, Subdomains & Security Headers (F13)", () => {
       "noindex, nofollow",
     );
   });
+
+  it("never allows spoofed x-lyra-internal-check: 1 header to bypass 403, framing, robots, security headers, or subdomain routing", async () => {
+    const spoofedHeaders = { "x-lyra-internal-check": "1" };
+
+    // 1. Blocked /embed/* still enforces 403 + DENY + frame-ancestors 'none' + nosniff
+    const blockedEmbed = await handleMiddleware(
+      makeNextReq("http://127.0.0.1:3100/embed/no-embed-project", {
+        headers: spoofedHeaders,
+      }),
+      {
+        fetchAccessCheck: async () => ({
+          exists: true,
+          status: "embed_denied",
+          httpStatus: 403,
+          allowEmbed: false,
+          noIndex: true,
+        }),
+      },
+    );
+    expect(blockedEmbed.status).toBe(403);
+    expect(blockedEmbed.headers.get("x-frame-options")).toBe("DENY");
+    expect(blockedEmbed.headers.get("content-security-policy")).toBe(
+      "frame-ancestors 'none'",
+    );
+    expect(blockedEmbed.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(blockedEmbed.headers.get("x-content-type-options")).toBe("nosniff");
+
+    // 2. Private /s/* still enforces 403 + noindex + SAMEORIGIN + nosniff
+    const privateViewer = await handleMiddleware(
+      makeNextReq("http://127.0.0.1:3100/s/private-secret", {
+        headers: spoofedHeaders,
+      }),
+      {
+        fetchAccessCheck: async () => ({
+          exists: true,
+          status: "private_denied",
+          httpStatus: 403,
+          allowEmbed: false,
+          noIndex: true,
+        }),
+      },
+    );
+    expect(privateViewer.status).toBe(403);
+    expect(privateViewer.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(privateViewer.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+    expect(privateViewer.headers.get("x-content-type-options")).toBe("nosniff");
+
+    // 3. Unlisted /s/* still enforces X-Robots-Tag + baseline security headers
+    const unlistedViewer = await handleMiddleware(
+      makeNextReq("http://127.0.0.1:3100/s/unlisted-story", {
+        headers: spoofedHeaders,
+      }),
+      {
+        fetchAccessCheck: async () => ({
+          exists: true,
+          status: "ok",
+          httpStatus: 200,
+          allowEmbed: true,
+          noIndex: true,
+        }),
+      },
+    );
+    expect(unlistedViewer.status).toBe(200);
+    expect(unlistedViewer.headers.get("x-robots-tag")).toBe(
+      "noindex, nofollow",
+    );
+    expect(unlistedViewer.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+    expect(unlistedViewer.headers.get("x-content-type-options")).toBe(
+      "nosniff",
+    );
+
+    // 4. App route /dashboard still receives full baseline security headers
+    const dashboardRes = await handleMiddleware(
+      makeNextReq("http://127.0.0.1:3100/dashboard", {
+        headers: spoofedHeaders,
+      }),
+    );
+    expect(dashboardRes.status).toBe(200);
+    expect(dashboardRes.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+    expect(dashboardRes.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(dashboardRes.headers.get("referrer-policy")).toBe(
+      "strict-origin-when-cross-origin",
+    );
+    expect(dashboardRes.headers.get("permissions-policy")).toBe(
+      "camera=(), microphone=(), geolocation=()",
+    );
+
+    // 5. Subdomain Host routing still rewrites to /s/<slug>
+    const subRes = await handleMiddleware(
+      makeNextReq("http://127.0.0.1:3100/", {
+        headers: {
+          host: "vermilion-torii-oath.lyra.host",
+          ...spoofedHeaders,
+        },
+      }),
+      {
+        fetchAccessCheck: async () => ({
+          exists: true,
+          status: "ok",
+          httpStatus: 200,
+          allowEmbed: true,
+          noIndex: false,
+        }),
+      },
+    );
+    const rewriteRaw = subRes.headers.get("x-middleware-rewrite");
+    expect(rewriteRaw).toBeTruthy();
+    expect(new URL(rewriteRaw!).pathname).toBe("/s/vermilion-torii-oath");
+    expect(subRes.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+    expect(subRes.headers.get("x-content-type-options")).toBe("nosniff");
+  });
 });

@@ -222,6 +222,27 @@ describe("M3 Custom Domains, Validation & DNS Verification (F13)", () => {
     });
     expect(timedOut.domain.status).toBe("error");
     expect(timedOut.diagnostics.cname.errorCode).toBe("ETIMEOUT");
+
+    // 5. Concurrent deletion mid-DNS lookup throws 404 DOMAIN_NOT_FOUND (never TypeError)
+    const deletingResolver: CustomDomainDnsResolver = {
+      resolveCname: async () => {
+        db.delete(customDomains)
+          .where(eq(customDomains.id, added.domain.id))
+          .run();
+        return ["cname.lyra.host"];
+      },
+      resolveTxt: async () => [["lyra-verify=", added.domain.verificationToken]],
+      resolveCaa: async () => [],
+    };
+    await expect(
+      verifyCustomDomain(added.domain.id, {
+        resolver: deletingResolver,
+        baseDomain: "lyra.host",
+      }),
+    ).rejects.toMatchObject({
+      status: 404,
+      code: "DOMAIN_NOT_FOUND",
+    });
   });
 
   it("enforces Free-plan 403 PLAN_UPGRADE_REQUIRED, duplicate 409 HOSTNAME_TAKEN, RBAC, and downgrade delete cleanup", async () => {

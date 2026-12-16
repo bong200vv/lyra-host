@@ -275,7 +275,6 @@ async function defaultFetchAccessCheck(
     const origin = resolveInternalOrigin(req);
     const checkUrl = `${origin}/api/publish/access-check?route=${route}&slug=${encodeURIComponent(slug)}`;
     const forwardHeaders = new Headers();
-    forwardHeaders.set("x-lyra-internal-check", "1");
     const cookie = req.headers.get("cookie");
     if (cookie) {
       forwardHeaders.set("cookie", cookie);
@@ -332,10 +331,7 @@ export async function handleMiddleware(
   const pathname = req.nextUrl.pathname;
 
   // Step 0: Internal access-check bypass (zero recursion)
-  if (
-    pathname === "/api/publish/access-check" ||
-    req.headers.get("x-lyra-internal-check") === "1"
-  ) {
+  if (pathname === "/api/publish/access-check") {
     return NextResponse.next();
   }
 

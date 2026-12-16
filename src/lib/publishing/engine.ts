@@ -8,12 +8,13 @@ import {
   releases,
   scenes,
   users,
+  workspaceMembers,
   workspaces,
   type DeployLogRow,
   type ProjectRow,
   type ReleaseRow,
 } from "@/db/schema";
-import { requireWorkspaceRole } from "@/lib/auth/rbac";
+import { hasRequiredRole, requireWorkspaceRole } from "@/lib/auth/rbac";
 import {
   buildEmbedProjectUrl,
   buildHostedProjectUrl,
@@ -108,9 +109,21 @@ export async function publishProject(
   commitMessage?: string,
   options?: { storage?: ObjectStorageAdapter },
 ): Promise<PublishProjectResult> {
-  return withPublishLock(projectId, actorUserId, async () => {
-    const db = getDb();
+  const db = getDb();
 
+  const initialProject = db
+    .select()
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .get();
+
+  if (!initialProject) {
+    throw new PublishError("Project not found", 404, "PROJECT_NOT_FOUND");
+  }
+
+  await requireWorkspaceRole(initialProject.workspaceId, actorUserId, "editor");
+
+  return withPublishLock(projectId, actorUserId, async () => {
     const project = db
       .select()
       .from(projects)
@@ -270,6 +283,31 @@ export async function publishProject(
               "Workspace not found",
               404,
               "WORKSPACE_NOT_FOUND",
+            );
+          }
+
+          const freshMembership = tx
+            .select({ role: workspaceMembers.role })
+            .from(workspaceMembers)
+            .where(
+              and(
+                eq(workspaceMembers.workspaceId, freshWorkspace.id),
+                eq(workspaceMembers.userId, actorUserId),
+              ),
+            )
+            .get();
+          if (!freshMembership) {
+            throw new PublishError(
+              "You do not have access to this workspace",
+              403,
+              "FORBIDDEN",
+            );
+          }
+          if (!hasRequiredRole(freshMembership.role, "editor")) {
+            throw new PublishError(
+              "This action requires the editor role or higher",
+              403,
+              "INSUFFICIENT_ROLE",
             );
           }
 
@@ -437,9 +475,21 @@ export async function rollbackProject(
   targetReleaseId: string,
   actorUserId: string,
 ): Promise<RollbackProjectResult> {
-  return withPublishLock(projectId, actorUserId, async () => {
-    const db = getDb();
+  const db = getDb();
 
+  const initialProject = db
+    .select()
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .get();
+
+  if (!initialProject) {
+    throw new PublishError("Project not found", 404, "PROJECT_NOT_FOUND");
+  }
+
+  await requireWorkspaceRole(initialProject.workspaceId, actorUserId, "editor");
+
+  return withPublishLock(projectId, actorUserId, async () => {
     const project = db
       .select()
       .from(projects)
@@ -468,6 +518,31 @@ export async function rollbackProject(
 
         if (!freshProject) {
           throw new PublishError("Project not found", 404, "PROJECT_NOT_FOUND");
+        }
+
+        const freshMembership = tx
+          .select({ role: workspaceMembers.role })
+          .from(workspaceMembers)
+          .where(
+            and(
+              eq(workspaceMembers.workspaceId, freshProject.workspaceId),
+              eq(workspaceMembers.userId, actorUserId),
+            ),
+          )
+          .get();
+        if (!freshMembership) {
+          throw new PublishError(
+            "You do not have access to this workspace",
+            403,
+            "FORBIDDEN",
+          );
+        }
+        if (!hasRequiredRole(freshMembership.role, "editor")) {
+          throw new PublishError(
+            "This action requires the editor role or higher",
+            403,
+            "INSUFFICIENT_ROLE",
+          );
         }
 
         const targetRelease = tx

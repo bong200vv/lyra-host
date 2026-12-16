@@ -26,6 +26,9 @@ function escapeHtmlAttr(value: string): string {
     .replace(/>/g, "&gt;");
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function ShareModal({
   open,
   title,
@@ -36,6 +39,7 @@ export function ShareModal({
   returnFocusRef,
   onClose,
 }: ShareModalProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const wasOpenRef = useRef(false);
   const [copiedField, setCopiedField] = useState<CopyField | null>(null);
@@ -52,6 +56,40 @@ export function ShareModal({
         if (event.key === "Escape") {
           event.preventDefault();
           onClose();
+          return;
+        }
+
+        if (event.key === "Tab") {
+          const container = dialogRef.current;
+          if (!container) {
+            return;
+          }
+          const focusables = Array.from(
+            container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+          ).filter(
+            (el) =>
+              !el.hasAttribute("aria-hidden") &&
+              !el.closest('[aria-hidden="true"]'),
+          );
+
+          if (focusables.length === 0) {
+            event.preventDefault();
+            return;
+          }
+
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          const active = document.activeElement as HTMLElement | null;
+
+          if (event.shiftKey) {
+            if (!active || !container.contains(active) || active === first) {
+              event.preventDefault();
+              last.focus();
+            }
+          } else if (!active || !container.contains(active) || active === last) {
+            event.preventDefault();
+            first.focus();
+          }
         }
       };
       window.addEventListener("keydown", handleKeyDown);
@@ -109,7 +147,10 @@ export function ShareModal({
         onClick={onClose}
       />
 
-      <div className="relative z-50 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-lg border border-line-hairline bg-paper-elevated text-ink-primary shadow-lifted">
+      <div
+        ref={dialogRef}
+        className="relative z-50 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-lg border border-line-hairline bg-paper-elevated text-ink-primary shadow-lifted"
+      >
         <div className="flex items-center justify-between gap-3 border-b border-line-hairline px-5 py-4">
           <h2
             id="share-modal-heading"

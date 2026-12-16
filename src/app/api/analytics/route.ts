@@ -73,6 +73,7 @@ export async function POST(req: Request) {
       userAgent: req.headers.get("user-agent") ?? "",
       dnt: isDntEnabled(req.headers),
       actorUserId,
+      req,
     });
 
     return NextResponse.json(result, {

@@ -13,7 +13,9 @@ import {
   type ProjectRow,
 } from "@/db/schema";
 import { AuthError } from "@/lib/auth/errors";
+import { hasMonthlyVisitsQuota } from "@/lib/plans";
 import { parseReleaseSnapshot } from "@/lib/publishing/snapshot";
+import { hasValidProjectUnlockCookie } from "@/lib/publishing/unlock-cookie";
 import type { AnalyticsEventType } from "@/lib/types";
 import { getUtcDayBucket, hashDntVisitor, hashVisitor } from "./hash";
 import { sanitizeReferrer, sanitizeUtmSource } from "./sanitize";
@@ -30,6 +32,8 @@ export interface RecordAnalyticsInput {
   userAgent?: string;
   dnt?: boolean;
   actorUserId?: string | null;
+  unlocked?: boolean;
+  req?: Request;
   now?: Date;
   secret?: string;
 }
@@ -182,6 +186,9 @@ export async function recordAnalyticsEvent(
 ): Promise<RecordAnalyticsResult> {
   const project = resolveAnalyticsProject(input.projectId, input.slug);
   const dnt = Boolean(input.dnt);
+  const isWorkspaceMember =
+    Boolean(input.actorUserId) &&
+    isUserWorkspaceMember(project.workspaceId, input.actorUserId as string);
 
   if (project.status === "paused") {
     return {
@@ -194,25 +201,61 @@ export async function recordAnalyticsEvent(
   }
 
   if (project.status === "draft") {
-    const allowed =
-      Boolean(input.actorUserId) &&
-      isUserWorkspaceMember(project.workspaceId, input.actorUserId as string);
-    if (!allowed) {
+    if (!isWorkspaceMember) {
       throw new AuthError("Project not found", 404, "PROJECT_NOT_FOUND");
     }
   }
 
   if (project.visibility === "private") {
-    const allowed =
-      Boolean(input.actorUserId) &&
-      isUserWorkspaceMember(project.workspaceId, input.actorUserId as string);
-    if (!allowed) {
+    if (!isWorkspaceMember) {
       throw new AuthError(
         "Analytics cannot be recorded for a private showcase without workspace access.",
         403,
         "FORBIDDEN",
       );
     }
+  }
+
+  if (
+    project.visibility === "password" ||
+    project.visibility === "email_gate"
+  ) {
+    const isUnlocked =
+      input.unlocked === true ||
+      (input.unlocked === undefined && input.req
+        ? await hasValidProjectUnlockCookie(project, input.req)
+        : false);
+
+    if (!isUnlocked && !isWorkspaceMember) {
+      throw new AuthError(
+        "Access unlock is required before recording analytics for this showcase.",
+        403,
+        "ACCESS_LOCKED",
+      );
+    }
+  }
+
+  const db = getDb();
+  const workspace = db
+    .select({
+      plan: workspaces.plan,
+      monthlyVisitsUsed: workspaces.monthlyVisitsUsed,
+    })
+    .from(workspaces)
+    .where(eq(workspaces.id, project.workspaceId))
+    .get();
+
+  if (
+    workspace &&
+    !hasMonthlyVisitsQuota(workspace.plan, workspace.monthlyVisitsUsed).allowed
+  ) {
+    return {
+      ok: true,
+      recorded: false,
+      eventId: null,
+      dntRespected: dnt,
+      reason: "quota_exceeded",
+    };
   }
 
   const validSceneId = resolveValidSceneId(project, input.sceneId);
@@ -231,7 +274,8 @@ export async function recordAnalyticsEvent(
   const referrer = sanitizeReferrer(input.referrer);
   const utmSource = sanitizeUtmSource(input.utmSource);
   const country =
-    typeof input.country === "string" && /^[A-Z]{2}$/.test(input.country.trim().toUpperCase())
+    typeof input.country === "string" &&
+    /^[A-Z]{2}$/.test(input.country.trim().toUpperCase())
       ? input.country.trim().toUpperCase()
       : "";
 
@@ -239,14 +283,46 @@ export async function recordAnalyticsEvent(
   const isViewEvent =
     input.eventType === "pageview" || input.eventType === "embed_view";
 
-  const db = getDb();
-  db.transaction(
+  const txOutcome = db.transaction(
     (tx) => {
+      const freshProject = tx
+        .select({
+          status: projects.status,
+          activeReleaseId: projects.activeReleaseId,
+          workspaceId: projects.workspaceId,
+        })
+        .from(projects)
+        .where(eq(projects.id, project.id))
+        .get();
+
+      if (!freshProject || freshProject.status === "paused") {
+        return "project_paused" as const;
+      }
+
+      const freshWorkspace = tx
+        .select({
+          plan: workspaces.plan,
+          monthlyVisitsUsed: workspaces.monthlyVisitsUsed,
+        })
+        .from(workspaces)
+        .where(eq(workspaces.id, freshProject.workspaceId))
+        .get();
+
+      if (
+        freshWorkspace &&
+        !hasMonthlyVisitsQuota(
+          freshWorkspace.plan,
+          freshWorkspace.monthlyVisitsUsed,
+        ).allowed
+      ) {
+        return "quota_exceeded" as const;
+      }
+
       tx.insert(analyticsEvents)
         .values({
           id: eventId,
           projectId: project.id,
-          releaseId: project.activeReleaseId,
+          releaseId: freshProject.activeReleaseId,
           eventType: input.eventType,
           sceneId: validSceneId,
           visitorHash,
@@ -269,12 +345,24 @@ export async function recordAnalyticsEvent(
           .set({
             monthlyVisitsUsed: sql`${workspaces.monthlyVisitsUsed} + 1`,
           })
-          .where(eq(workspaces.id, project.workspaceId))
+          .where(eq(workspaces.id, freshProject.workspaceId))
           .run();
       }
+
+      return "recorded" as const;
     },
     { behavior: "immediate" },
   );
+
+  if (txOutcome !== "recorded") {
+    return {
+      ok: true,
+      recorded: false,
+      eventId: null,
+      dntRespected: dnt,
+      reason: txOutcome,
+    };
+  }
 
   return {
     ok: true,
@@ -424,7 +512,11 @@ export function getProjectAnalyticsSummary(
         views: 0,
         choiceClicks: 0,
       };
-      if (evt.eventType === "scene_view" || evt.eventType === "pageview") {
+      if (
+        evt.eventType === "scene_view" ||
+        evt.eventType === "pageview" ||
+        evt.eventType === "embed_view"
+      ) {
         existing.views += 1;
       } else if (evt.eventType === "choice_click") {
         existing.choiceClicks += 1;

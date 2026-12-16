@@ -16,6 +16,7 @@ import {
   MAX_STORAGE_OBJECT_BYTES,
   resetStorageAdapterCacheForTests,
   S3CompatibleStorageAdapter,
+  sanitizeMetadata,
   StorageError,
   validateStorageKey,
 } from "@/lib/storage";
@@ -161,6 +162,24 @@ describe("M3 Storage Layer (F10)", () => {
         status: 400,
         code: "PATH_TRAVERSAL_BLOCKED",
       });
+
+      // Symlink containment defense inside meta root on deleteObject (B2)
+      const victimMetaFile = path.join(outsideDir, "victim.meta.json");
+      fs.writeFileSync(victimMetaFile, "DO_NOT_DELETE_EXTERNAL_FILE", "utf8");
+      const metaDir = path.join(tempDir, "meta");
+      fs.mkdirSync(metaDir, { recursive: true });
+      fs.symlinkSync(outsideDir, path.join(metaDir, "evil-meta-dir"));
+
+      await expect(
+        adapter.deleteObject("evil-meta-dir/victim"),
+      ).rejects.toMatchObject({
+        status: 400,
+        code: "PATH_TRAVERSAL_BLOCKED",
+      });
+      expect(fs.existsSync(victimMetaFile)).toBe(true);
+      expect(fs.readFileSync(victimMetaFile, "utf8")).toBe(
+        "DO_NOT_DELETE_EXTERNAL_FILE",
+      );
     } finally {
       fs.rmSync(outsideDir, { recursive: true, force: true });
     }
@@ -318,5 +337,86 @@ describe("M3 Storage Layer (F10)", () => {
       client: { send: mockSend as unknown as never },
     });
     expect(awsAdapter.forcePathStyle).toBe(false);
+  });
+
+  it("strips all control characters globally in sanitizeMetadata (CRLF defense)", () => {
+    const sanitized = sanitizeMetadata({
+      note: "ok\r\nX-Injected: evil\r\nSecond: header\u0000\u001f\u007f",
+    });
+    expect(sanitized).toBeDefined();
+    expect(sanitized?.note).not.toMatch(/[\u0000-\u001f\u007f]/);
+    expect(sanitized?.note).toBe("ok  X-Injected: evil  Second: header");
+  });
+
+  it("classifies standard Error instances with S3 Code='NotFound' or code='NoSuchKey' across getObject/headObject/deleteObject", async () => {
+    const codeNotFoundErr = Object.assign(new Error("missing"), {
+      Code: "NotFound",
+    });
+    expect(codeNotFoundErr.name).toBe("Error");
+
+    const notFoundAdapter = new S3CompatibleStorageAdapter({
+      bucket: "lyra-test-bucket",
+      region: "us-east-1",
+      client: {
+        send: vi.fn(async () => {
+          throw codeNotFoundErr;
+        }) as unknown as never,
+      },
+    });
+
+    await expect(
+      notFoundAdapter.getObject("releases/p1/missing.json"),
+    ).resolves.toBeNull();
+    await expect(
+      notFoundAdapter.headObject("releases/p1/missing.json"),
+    ).resolves.toEqual({
+      exists: false,
+      key: "releases/p1/missing.json",
+    });
+    await expect(
+      notFoundAdapter.deleteObject("releases/p1/missing.json"),
+    ).resolves.toBe(false);
+
+    const lowercaseNoSuchKeyErr = Object.assign(new Error("missing"), {
+      code: "NoSuchKey",
+    });
+    const noSuchKeyAdapter = new S3CompatibleStorageAdapter({
+      bucket: "lyra-test-bucket",
+      region: "us-east-1",
+      client: {
+        send: vi.fn(async () => {
+          throw lowercaseNoSuchKeyErr;
+        }) as unknown as never,
+      },
+    });
+
+    await expect(
+      noSuchKeyAdapter.getObject("releases/p1/missing.json"),
+    ).resolves.toBeNull();
+    await expect(
+      noSuchKeyAdapter.headObject("releases/p1/missing.json"),
+    ).resolves.toEqual({
+      exists: false,
+      key: "releases/p1/missing.json",
+    });
+    await expect(
+      noSuchKeyAdapter.deleteObject("releases/p1/missing.json"),
+    ).resolves.toBe(false);
+  });
+
+  it("invalidates cached S3 adapter instance when S3_SECRET_ACCESS_KEY rotates", () => {
+    process.env.STORAGE_DRIVER = "s3";
+    process.env.S3_BUCKET = "lyra-rotate-bucket";
+    process.env.S3_REGION = "us-east-1";
+    process.env.S3_ACCESS_KEY_ID = "AKIA_TEST_KEY";
+    process.env.S3_SECRET_ACCESS_KEY = "secret-v1";
+
+    const first = getStorageAdapter();
+    const second = getStorageAdapter();
+    expect(first).toBe(second);
+
+    process.env.S3_SECRET_ACCESS_KEY = "secret-v2";
+    const rotated = getStorageAdapter();
+    expect(rotated).not.toBe(first);
   });
 });

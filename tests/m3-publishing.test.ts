@@ -19,6 +19,7 @@ import {
   registerWebhookEventDispatcher,
   resetPublishLocksForTests,
   resetWebhookEventDispatcherForTests,
+  rollbackProject,
   verifyReleaseIntegrity,
 } from "@/lib/publishing";
 import {
@@ -465,22 +466,37 @@ describe("M3 Publishing Pipeline, Releases & Rollback (F11)", () => {
         }),
       },
     );
-    if (delScene.status === 200) {
-      const emptyPub = await publishPOST(
-        makeJsonRequest(
-          "http://localhost:3000/api/publish",
-          "POST",
-          { projectId: p1.project.id },
-          owner.cookie,
-        ),
-      );
-      expect(emptyPub.status).toBe(400);
-      expect((await emptyPub.json()).code).toBe("NO_SCENES_TO_PUBLISH");
-    }
+    expect(delScene.status).toBe(200);
+    const emptyPub = await publishPOST(
+      makeJsonRequest(
+        "http://localhost:3000/api/publish",
+        "POST",
+        { projectId: p1.project.id },
+        owner.cookie,
+      ),
+    );
+    expect(emptyPub.status).toBe(400);
+    expect((await emptyPub.json()).code).toBe("NO_SCENES_TO_PUBLISH");
   });
 
-  it("enforces single-flight publish lock (409 DEPLOY_IN_PROGRESS) and releases cleanly in finally", async () => {
+  it("enforces single-flight publish lock (409 DEPLOY_IN_PROGRESS), checks RBAC before lock (H1), and releases cleanly in finally", async () => {
     const owner = await signupUser("lock@example.com", "Lock Tester");
+    const outsider = await signupUser("lock-outsider@example.com", "Lock Outsider");
+    const viewer = await signupUser("lock-viewer@example.com", "Lock Viewer");
+
+    const dbForRole = getDb();
+    dbForRole
+      .insert(workspaceMembers)
+      .values({
+        id: "wm_lock_viewer",
+        workspaceId: owner.workspace.id,
+        userId: viewer.user.id,
+        role: "viewer",
+        invitedEmail: viewer.user.email,
+        createdAt: new Date().toISOString(),
+      })
+      .run();
+
     const createRes = await createProjectPOST(
       makeJsonRequest(
         "http://localhost:3000/api/projects",
@@ -522,7 +538,27 @@ describe("M3 Publishing Pipeline, Releases & Rollback (F11)", () => {
 
     await putStarted;
 
-    // Second concurrent publish fails immediately with 409 DEPLOY_IN_PROGRESS
+    // Unauthorized outsider / viewer MUST receive 403 BEFORE lock (never 409 oracle)
+    await expect(
+      publishProject(created.project.id, outsider.user.id, "Outsider attempt"),
+    ).rejects.toMatchObject({
+      status: 403,
+      code: "FORBIDDEN",
+    });
+    await expect(
+      publishProject(created.project.id, viewer.user.id, "Viewer attempt"),
+    ).rejects.toMatchObject({
+      status: 403,
+      code: "INSUFFICIENT_ROLE",
+    });
+    await expect(
+      rollbackProject(created.project.id, "rel_fake", outsider.user.id),
+    ).rejects.toMatchObject({
+      status: 403,
+      code: "FORBIDDEN",
+    });
+
+    // Authorized second concurrent publish fails immediately with 409 DEPLOY_IN_PROGRESS
     await expect(
       publishProject(created.project.id, owner.user.id, "Second"),
     ).rejects.toMatchObject({

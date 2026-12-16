@@ -357,6 +357,7 @@ export class LocalFsStorageAdapter implements ObjectStorageAdapter {
   async deleteObject(rawKey: string): Promise<boolean> {
     const { objectPath, metaPath } = this.resolveSafePaths(rawKey);
     await this.assertNoSymlinkEscape(this.objectsRoot, objectPath);
+    await this.assertNoSymlinkEscape(this.metaRoot, metaPath);
 
     let existed = false;
     try {

@@ -509,6 +509,10 @@ export async function verifyCustomDomain(
     .returning()
     .get();
 
+  if (!updated) {
+    throw new AuthError("Custom domain not found.", 404, "DOMAIN_NOT_FOUND");
+  }
+
   return {
     domain: serializeCustomDomainDto(updated, options.baseDomain),
     diagnostics,

@@ -9,6 +9,7 @@ import {
 
 const ALLOWED_MIME_SET = new Set<string>(ALLOWED_STORAGE_MIME_TYPES);
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+const CONTROL_CHAR_GLOBAL_RE = /[\u0000-\u001f\u007f]/g;
 const ALLOWED_KEY_CHARS_RE = /^[A-Za-z0-9._/-]+$/;
 const SAFE_PROJECT_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
@@ -194,7 +195,7 @@ export function sanitizeMetadata(
       continue;
     }
     const cleanVal = value
-      .replace(CONTROL_CHAR_RE, " ")
+      .replace(CONTROL_CHAR_GLOBAL_RE, " ")
       .trim()
       .slice(0, 256);
     clean[cleanKey] = cleanVal;

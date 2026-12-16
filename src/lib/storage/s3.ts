@@ -49,10 +49,10 @@ function isS3NotFoundError(err: unknown): boolean {
     code?: string;
     $metadata?: { httpStatusCode?: number };
   };
-  const code = candidate.name ?? candidate.Code ?? candidate.code ?? "";
+  const codes = [candidate.name, candidate.Code, candidate.code];
   return (
-    code === "NoSuchKey" ||
-    code === "NotFound" ||
+    codes.includes("NoSuchKey") ||
+    codes.includes("NotFound") ||
     candidate.$metadata?.httpStatusCode === 404
   );
 }

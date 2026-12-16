@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { POST as signupPOST } from "@/app/api/auth/signup/route";
 import { POST as createProjectPOST } from "@/app/api/projects/route";
 import { POST as publishPOST } from "@/app/api/publish/route";
+import { POST as unlockPOST } from "@/app/api/publish/unlock/route";
 import {
   GET as analyticsGET,
   POST as analyticsPOST,
@@ -19,9 +20,11 @@ import { seedDatabase } from "@/db/seed";
 import {
   hashDntVisitor,
   hashVisitor,
+  recordAnalyticsEvent,
   sanitizeReferrer,
   sanitizeUtmSource,
 } from "@/lib/analytics";
+import { PLANS } from "@/lib/plans";
 import { resetPublishLocksForTests } from "@/lib/publishing";
 import { resetStorageAdapterCacheForTests } from "@/lib/storage";
 import {
@@ -163,7 +166,7 @@ describe("M3 Privacy-First Analytics & SEO / AI Discovery (F15 & F16)", () => {
     );
     expect(pvRes.status).toBe(201);
 
-    // 2. Embed view via text/plain sendBeacon payload
+    // 2. Embed view via text/plain sendBeacon payload (targeting sceneId for funnel attribution)
     const embedRes = await analyticsPOST(
       new Request("http://localhost:3000/api/analytics", {
         method: "POST",
@@ -175,6 +178,7 @@ describe("M3 Privacy-First Analytics & SEO / AI Discovery (F15 & F16)", () => {
         body: JSON.stringify({
           projectId: created.project.id,
           eventType: "embed_view",
+          sceneId: created.scenes[0].id,
           utm_source: "blog_embed",
         }),
       }),
@@ -334,7 +338,7 @@ describe("M3 Privacy-First Analytics & SEO / AI Discovery (F15 & F16)", () => {
     expect(summary.topUtmSources.map((u) => u.utmSource)).toContain(
       "blog_embed",
     );
-    expect(summary.sceneFunnel[0].views).toBe(2); // 1 pageview + 1 scene_view
+    expect(summary.sceneFunnel[0].views).toBe(3); // 1 pageview + 1 embed_view + 1 scene_view
     expect(summary.sceneFunnel[0].choiceClicks).toBe(1);
 
     // Paused project returns recorded: false without incrementing visits
@@ -466,5 +470,262 @@ describe("M3 Privacy-First Analytics & SEO / AI Discovery (F15 & F16)", () => {
     for (const hiddenSlug of excludedSlugs) {
       expect(llmsText).not.toContain(hiddenSlug);
     }
+
+    // Newline sanitization in llms.txt title/tagline (H4)
+    const nlRes = await createProjectPOST(
+      makeJsonRequest(
+        "http://localhost:3000/api/projects",
+        "POST",
+        { title: "Clean Line Title", visibility: "public" },
+        owner.cookie,
+      ),
+    );
+    const nlProj = (await nlRes.json()) as { project: { id: string; slug: string } };
+    await publishPOST(
+      makeJsonRequest(
+        "http://localhost:3000/api/publish",
+        "POST",
+        { projectId: nlProj.project.id },
+        owner.cookie,
+      ),
+    );
+    db.update(projects)
+      .set({
+        title: "Title\r\n## Forged Heading",
+        tagline: "Tag\n- Forged Bullet",
+      })
+      .where(eq(projects.id, nlProj.project.id))
+      .run();
+
+    const llmsSanitizedText = await (await llmsTxtGET()).text();
+    expect(llmsSanitizedText).toContain(
+      `- [Title ## Forged Heading](https://lyra.host/s/${nlProj.project.slug}) (visual_novel) — Tag - Forged Bullet`,
+    );
+    expect(llmsSanitizedText).not.toMatch(/^## Forged Heading$/m);
+    expect(llmsSanitizedText).not.toMatch(/^- Forged Bullet$/m);
+  });
+
+  it("blocks analytics on locked password/email_gate showcases until unlocked and stops metering at workspace visit quota", async () => {
+    const owner = await signupOnStudioPlan("gate-an@example.com", "Gate Owner");
+    const db = getDb();
+
+    // 1. Password-gated showcase
+    const pwRes = await createProjectPOST(
+      makeJsonRequest(
+        "http://localhost:3000/api/projects",
+        "POST",
+        {
+          title: "Password Locked Analytics",
+          visibility: "password",
+          accessPassword: "shrine-pass-99",
+        },
+        owner.cookie,
+      ),
+    );
+    const pwProj = (await pwRes.json()) as {
+      project: { id: string; slug: string };
+    };
+    await publishPOST(
+      makeJsonRequest(
+        "http://localhost:3000/api/publish",
+        "POST",
+        { projectId: pwProj.project.id },
+        owner.cookie,
+      ),
+    );
+
+    // Anonymous POST -> 403 ACCESS_LOCKED, 0 rows, 0 counter increment
+    const pwBlocked = await analyticsPOST(
+      makeJsonRequest("http://localhost:3000/api/analytics", "POST", {
+        slug: pwProj.project.slug,
+        eventType: "pageview",
+      }),
+    );
+    expect(pwBlocked.status).toBe(403);
+    expect((await pwBlocked.json()).code).toBe("ACCESS_LOCKED");
+
+    // Direct recordAnalyticsEvent call also fails closed without unlocked: true or req
+    await expect(
+      recordAnalyticsEvent({
+        slug: pwProj.project.slug,
+        eventType: "pageview",
+      }),
+    ).rejects.toMatchObject({ status: 403, code: "ACCESS_LOCKED" });
+
+    expect(
+      db
+        .select()
+        .from(analyticsEvents)
+        .where(eq(analyticsEvents.projectId, pwProj.project.id))
+        .all(),
+    ).toHaveLength(0);
+    expect(
+      db
+        .select()
+        .from(projects)
+        .where(eq(projects.id, pwProj.project.id))
+        .get()?.viewCount,
+    ).toBe(0);
+    expect(
+      db
+        .select()
+        .from(workspaces)
+        .where(eq(workspaces.id, owner.workspace.id))
+        .get()?.monthlyVisitsUsed,
+    ).toBe(0);
+
+    // Unlock via password -> valid signed cookie -> 201 recorded: true
+    const pwUnlockRes = await unlockPOST(
+      makeJsonRequest("http://localhost:3000/api/publish/unlock", "POST", {
+        slug: pwProj.project.slug,
+        password: "shrine-pass-99",
+      }),
+    );
+    expect(pwUnlockRes.status).toBe(200);
+    const pwUnlockCookie = extractCookieHeader(pwUnlockRes);
+
+    const pwAllowed = await analyticsPOST(
+      makeJsonRequest(
+        "http://localhost:3000/api/analytics",
+        "POST",
+        { slug: pwProj.project.slug, eventType: "pageview" },
+        pwUnlockCookie,
+      ),
+    );
+    expect(pwAllowed.status).toBe(201);
+    expect((await pwAllowed.json()).recorded).toBe(true);
+
+    // 2. Email-gated showcase
+    const emRes = await createProjectPOST(
+      makeJsonRequest(
+        "http://localhost:3000/api/projects",
+        "POST",
+        {
+          title: "Email Locked Analytics",
+          visibility: "email_gate",
+        },
+        owner.cookie,
+      ),
+    );
+    const emProj = (await emRes.json()) as {
+      project: { id: string; slug: string };
+    };
+    await publishPOST(
+      makeJsonRequest(
+        "http://localhost:3000/api/publish",
+        "POST",
+        { projectId: emProj.project.id },
+        owner.cookie,
+      ),
+    );
+
+    const emBlocked = await analyticsPOST(
+      makeJsonRequest("http://localhost:3000/api/analytics", "POST", {
+        slug: emProj.project.slug,
+        eventType: "pageview",
+      }),
+    );
+    expect(emBlocked.status).toBe(403);
+    expect((await emBlocked.json()).code).toBe("ACCESS_LOCKED");
+    expect(
+      db
+        .select()
+        .from(analyticsEvents)
+        .where(eq(analyticsEvents.projectId, emProj.project.id))
+        .all(),
+    ).toHaveLength(0);
+
+    const emUnlockRes = await unlockPOST(
+      makeJsonRequest("http://localhost:3000/api/publish/unlock", "POST", {
+        slug: emProj.project.slug,
+        email: "viewer@example.com",
+      }),
+    );
+    expect(emUnlockRes.status).toBe(200);
+    const emUnlockCookie = extractCookieHeader(emUnlockRes);
+
+    const emAllowed = await analyticsPOST(
+      makeJsonRequest(
+        "http://localhost:3000/api/analytics",
+        "POST",
+        { slug: emProj.project.slug, eventType: "pageview" },
+        emUnlockCookie,
+      ),
+    );
+    expect(emAllowed.status).toBe(201);
+    expect((await emAllowed.json()).recorded).toBe(true);
+
+    // 3. Quota-exhausted Free workspace -> 200 recorded: false, reason: "quota_exceeded", 0 DB writes
+    const freeRes = await signupPOST(
+      makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
+        email: "free-quota@example.com",
+        password: "Password123!",
+        displayName: "Free Quota User",
+      }),
+    );
+    const freeCookie = extractCookieHeader(freeRes);
+    const freeData = (await freeRes.json()) as { workspace: { id: string } };
+
+    const freeProjRes = await createProjectPOST(
+      makeJsonRequest(
+        "http://localhost:3000/api/projects",
+        "POST",
+        { title: "Free Quota Showcase", visibility: "public" },
+        freeCookie,
+      ),
+    );
+    const freeProj = (await freeProjRes.json()) as {
+      project: { id: string; slug: string };
+    };
+    await publishPOST(
+      makeJsonRequest(
+        "http://localhost:3000/api/publish",
+        "POST",
+        { projectId: freeProj.project.id },
+        freeCookie,
+      ),
+    );
+
+    db.update(workspaces)
+      .set({ monthlyVisitsUsed: PLANS.free.maxMonthlyVisits })
+      .where(eq(workspaces.id, freeData.workspace.id))
+      .run();
+
+    const quotaHit = await analyticsPOST(
+      makeJsonRequest("http://localhost:3000/api/analytics", "POST", {
+        slug: freeProj.project.slug,
+        eventType: "pageview",
+      }),
+    );
+    expect(quotaHit.status).toBe(200);
+    expect(await quotaHit.json()).toEqual({
+      ok: true,
+      recorded: false,
+      eventId: null,
+      dntRespected: false,
+      reason: "quota_exceeded",
+    });
+
+    expect(
+      db
+        .select()
+        .from(analyticsEvents)
+        .where(eq(analyticsEvents.projectId, freeProj.project.id))
+        .all(),
+    ).toHaveLength(0);
+    expect(
+      db
+        .select()
+        .from(workspaces)
+        .where(eq(workspaces.id, freeData.workspace.id))
+        .get()?.monthlyVisitsUsed,
+    ).toBe(PLANS.free.maxMonthlyVisits);
+    expect(
+      db
+        .select()
+        .from(projects)
+        .where(eq(projects.id, freeProj.project.id))
+        .get()?.viewCount,
+    ).toBe(0);
   });
 });

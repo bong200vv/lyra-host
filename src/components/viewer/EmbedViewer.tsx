@@ -104,7 +104,7 @@ export function EmbedViewer({ data }: EmbedViewerProps) {
             href={data.liveUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="min-w-0 truncate font-semibold text-stage-ink hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
+            className="min-w-0 truncate font-semibold text-stage-ink hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink"
           >
             {snapshot.project.title}
           </a>
@@ -114,7 +114,7 @@ export function EmbedViewer({ data }: EmbedViewerProps) {
               href="/"
               target="_blank"
               rel="noopener noreferrer"
-              className="shrink-0 font-semibold text-stage-muted hover:text-stage-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
+              className="shrink-0 font-semibold text-stage-muted hover:text-stage-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink"
             >
               Hosted on lyra.host
             </a>

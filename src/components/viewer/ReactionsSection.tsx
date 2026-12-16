@@ -131,7 +131,7 @@ export function ReactionsSection({
               onClick={() => handleQuickReaction(kind)}
               aria-pressed={isSelected}
               className={[
-                "inline-flex min-h-11 items-center gap-2 rounded-md border px-4 py-2 text-sm font-semibold transition-colors duration-150 ease-editorial focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome disabled:cursor-not-allowed disabled:opacity-60",
+                "inline-flex min-h-11 items-center gap-2 rounded-md border px-4 py-2 text-sm font-semibold transition-colors duration-150 ease-editorial focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink disabled:cursor-not-allowed disabled:opacity-60",
                 isSelected
                   ? "border-vermilion bg-vermilion text-paper-elevated hover:bg-vermilion-hover"
                   : "border-stage-border bg-stage-surface text-stage-ink hover:border-stage-muted hover:bg-stage-ground",
@@ -165,14 +165,14 @@ export function ReactionsSection({
             value={comment}
             onChange={(event) => setComment(event.target.value)}
             placeholder="Leave a short note for the creator"
-            className="min-h-11 w-full min-w-0 rounded-md border border-stage-border bg-stage-surface px-3.5 py-2 text-sm text-stage-ink placeholder:text-stage-muted focus:border-vermilion focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome"
+            className="min-h-11 w-full min-w-0 rounded-md border border-stage-border bg-stage-surface px-3.5 py-2 text-sm text-stage-ink placeholder:text-stage-muted focus:border-vermilion focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink"
           />
         </div>
 
         <button
           type="submit"
           disabled={submitting}
-          className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-md border border-stage-border bg-stage-surface px-4 py-2 text-sm font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-vermilion hover:bg-vermilion hover:text-paper-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-md border border-stage-border bg-stage-surface px-4 py-2 text-sm font-semibold text-stage-ink transition-colors duration-150 ease-editorial hover:border-vermilion hover:bg-vermilion hover:text-paper-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-ink disabled:cursor-not-allowed disabled:opacity-60"
         >
           Send reaction
         </button>
