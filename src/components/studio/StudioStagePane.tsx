@@ -57,8 +57,8 @@ export function StudioStagePane({
       className="min-w-0 bg-paper-ground px-4 py-4 lg:overflow-y-auto lg:px-6 lg:py-5"
     >
       {/* Top utility strip */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
+      <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 max-w-full">
           <h2 className="truncate font-display text-lg font-semibold text-ink-primary">
             {displayScene ? displayScene.title : "No scene selected"}
           </h2>
@@ -136,21 +136,33 @@ export function StudioStagePane({
 
       {/* Compact director summary below stage in Edit Mode (hairline separated, zero card box) */}
       {displayScene && stageMode === "edit" ? (
-        <dl className="mt-4 flex flex-wrap gap-x-5 gap-y-1.5 border-t border-line-hairline pt-3 text-xs text-ink-secondary tabular-nums">
-          <div className="flex items-center gap-1.5">
-            <dt className="font-semibold text-ink-primary">World:</dt>
-            <dd>{getWorldPackLabel(displayScene.worldPack)}</dd>
+        <dl className="mt-4 flex min-w-0 flex-wrap gap-x-5 gap-y-1.5 border-t border-line-hairline pt-3 text-xs text-ink-secondary tabular-nums">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <dt className="shrink-0 font-semibold text-ink-primary">World:</dt>
+            <dd className="min-w-0 break-words [overflow-wrap:anywhere]">
+              {getWorldPackLabel(displayScene.worldPack)}
+            </dd>
           </div>
-          <div className="flex items-center gap-1.5">
-            <dt className="font-semibold text-ink-primary">Lighting:</dt>
-            <dd>{getTimeOfDayLabel(displayScene.timeOfDay)}</dd>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <dt className="shrink-0 font-semibold text-ink-primary">
+              Lighting:
+            </dt>
+            <dd className="min-w-0 break-words [overflow-wrap:anywhere]">
+              {getTimeOfDayLabel(displayScene.timeOfDay)}
+            </dd>
           </div>
-          <div className="flex items-center gap-1.5">
-            <dt className="font-semibold text-ink-primary">Atmosphere:</dt>
-            <dd>{getAtmosphereLabel(displayScene.atmosphere)}</dd>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <dt className="shrink-0 font-semibold text-ink-primary">
+              Atmosphere:
+            </dt>
+            <dd className="min-w-0 break-words [overflow-wrap:anywhere]">
+              {getAtmosphereLabel(displayScene.atmosphere)}
+            </dd>
           </div>
-          <div className="flex items-center gap-1.5">
-            <dt className="font-semibold text-ink-primary">Branches:</dt>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <dt className="shrink-0 font-semibold text-ink-primary">
+              Branches:
+            </dt>
             <dd>{displayScene.choices.length}</dd>
           </div>
         </dl>

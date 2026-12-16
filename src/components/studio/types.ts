@@ -214,7 +214,7 @@ export {
 };
 
 export const STUDIO_CONTROL_CLASSES = [
-  "min-h-11 w-full rounded-md border border-line-strong bg-paper-elevated px-3 py-2.5 text-base text-ink-primary",
+  "min-h-11 w-full min-w-0 rounded-md border border-line-strong bg-paper-elevated px-3 py-2.5 text-base text-ink-primary",
   "placeholder:text-ink-muted",
   "focus:border-aizome focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aizome",
   "disabled:cursor-not-allowed disabled:bg-paper-subtle disabled:opacity-60",

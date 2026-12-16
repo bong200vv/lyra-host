@@ -255,8 +255,8 @@ export function CharacterCodexTab({
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="min-w-0 space-y-5">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <h2 className="font-display text-lg font-semibold text-ink-primary">
           Character Codex
         </h2>
@@ -321,9 +321,9 @@ export function CharacterCodexTab({
       ) : null}
 
       {/* Character Editor Form */}
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className="min-w-0 space-y-4">
         {/* Darkroom live portrait preview strip */}
-        <div className="flex items-center gap-4 rounded-lg bg-stage-ground p-3.5 text-stage-ink">
+        <div className="flex min-w-0 items-center gap-4 rounded-lg bg-stage-ground p-3.5 text-stage-ink">
           <CharacterAvatar
             character={{
               name: draft.name || "Character preview",
@@ -611,7 +611,7 @@ export function CharacterCodexTab({
               {draft.stats.map((stat, idx) => (
                 <div
                   key={`stat-row-${idx}`}
-                  className="flex flex-wrap items-end gap-2 py-3"
+                  className="flex min-w-0 flex-wrap items-end gap-2 py-3"
                 >
                   <div className="min-w-0 flex-1">
                     <label

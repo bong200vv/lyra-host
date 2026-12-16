@@ -81,12 +81,13 @@ export function StudioInspectorPane({
         })}
       </div>
 
-      <div className="flex-1 px-4 py-5 sm:px-5 lg:overflow-y-auto">
+      <div className="min-w-0 flex-1 px-4 py-5 sm:px-5 lg:overflow-y-auto">
         <div
           role="tabpanel"
           id={`studio-panel-${activeTab}`}
           aria-labelledby={`studio-tab-${activeTab}`}
           tabIndex={0}
+          className="min-w-0"
         >
           {children}
         </div>

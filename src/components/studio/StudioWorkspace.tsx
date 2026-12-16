@@ -597,7 +597,7 @@ export function StudioWorkspace({ initialData }: StudioWorkspaceProps) {
         <div
           role={notice.tone === "danger" ? "alert" : "status"}
           className={[
-            "flex items-center justify-between gap-3 border-b border-line-hairline px-4 py-2.5 text-sm font-medium lg:px-5",
+            "flex min-w-0 items-center justify-between gap-3 border-b border-line-hairline px-4 py-2.5 text-sm font-medium lg:px-5",
             NOTICE_STYLES[notice.tone],
           ].join(" ")}
         >

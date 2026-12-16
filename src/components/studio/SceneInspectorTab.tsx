@@ -49,7 +49,7 @@ export function SceneInspectorTab({
 }: SceneInspectorTabProps) {
   if (!sceneDraft) {
     return (
-      <div className="space-y-4">
+      <div className="min-w-0 space-y-4">
         <h2 className="font-display text-lg font-semibold text-ink-primary">
           Scene &amp; Script
         </h2>
@@ -126,7 +126,7 @@ export function SceneInspectorTab({
           onSaveScene();
         }
       }}
-      className="space-y-4"
+      className="min-w-0 space-y-4"
     >
       <h2 className="font-display text-lg font-semibold text-ink-primary">
         Scene &amp; Script
@@ -443,10 +443,10 @@ export function SceneInspectorTab({
             Linear cut. Add choices to branch Play Mode toward another scene.
           </p>
         ) : (
-          <div className="divide-y divide-line-hairline border-y border-line-hairline">
+          <div className="min-w-0 divide-y divide-line-hairline border-y border-line-hairline">
             {sceneDraft.choices.map((choice, idx) => (
-              <div key={choice.id} className="space-y-2.5 py-3.5">
-                <div className="flex items-end gap-2">
+              <div key={choice.id} className="min-w-0 space-y-2.5 py-3.5">
+                <div className="flex min-w-0 items-end gap-2">
                   <div className="min-w-0 flex-1">
                     <Input
                       id={`choice-label-${choice.id}`}
@@ -471,7 +471,7 @@ export function SceneInspectorTab({
                   ) : null}
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label
                     htmlFor={`choice-target-${choice.id}`}
                     className="mb-1 block text-xs font-semibold text-ink-secondary"

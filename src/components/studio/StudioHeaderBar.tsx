@@ -49,7 +49,7 @@ export function StudioHeaderBar({
           </Link>
 
           <h1
-            className="min-w-0 max-w-full truncate font-display text-xl font-bold tracking-[-0.02em] text-ink-primary sm:text-2xl"
+            className="min-w-0 max-w-full truncate font-display text-2xl font-bold tracking-[-0.02em] text-ink-primary"
             title={project.title}
           >
             {project.title}

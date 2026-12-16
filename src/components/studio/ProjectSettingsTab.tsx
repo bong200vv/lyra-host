@@ -168,7 +168,7 @@ export function ProjectSettingsTab({
   const slugDisplay = slug.trim().toLowerCase() || "your-slug";
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
       <h2 className="font-display text-lg font-semibold text-ink-primary">
         Project Settings
       </h2>
@@ -176,13 +176,13 @@ export function ProjectSettingsTab({
       {errorMessage ? (
         <p
           role="alert"
-          className="rounded-md bg-status-danger-soft px-3 py-2.5 text-sm font-medium text-status-danger"
+          className="min-w-0 break-words [overflow-wrap:anywhere] rounded-md bg-status-danger-soft px-3 py-2.5 text-sm font-medium text-status-danger"
         >
           {errorMessage}
         </p>
       ) : null}
 
-      <form onSubmit={handleSave} className="space-y-4">
+      <form onSubmit={handleSave} className="min-w-0 space-y-4">
         <Input
           id="settings-title"
           label="Title"
@@ -193,7 +193,7 @@ export function ProjectSettingsTab({
           onChange={(e) => setTitle(e.target.value)}
         />
 
-        <div>
+        <div className="min-w-0">
           <Input
             id="settings-slug"
             label="Hosted slug"
@@ -208,7 +208,7 @@ export function ProjectSettingsTab({
           />
           <p
             id="settings-slug-preview"
-            className="mt-1.5 break-all text-xs text-ink-secondary"
+            className="mt-1.5 min-w-0 break-all text-xs text-ink-secondary"
           >
             Subdomain preview:{" "}
             <span className="font-mono">
@@ -387,7 +387,7 @@ export function ProjectSettingsTab({
                 onChange={(e) => setAllowEmbed(e.target.checked)}
                 className="h-4 w-4 shrink-0"
               />
-              <span className="break-all">
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]">
                 Allow iframe embeds (<span className="font-mono text-xs">/embed/{slugDisplay}</span>)
               </span>
             </label>
@@ -404,7 +404,9 @@ export function ProjectSettingsTab({
                 onChange={(e) => setAllowFork(e.target.checked)}
                 className="h-4 w-4 shrink-0"
               />
-              <span>Allow community fork and remix</span>
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+                Allow community fork and remix
+              </span>
             </label>
           </div>
         </div>

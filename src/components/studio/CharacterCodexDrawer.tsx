@@ -104,7 +104,7 @@ export function CharacterCodexDrawer({
                     size="lg"
                   />
                   <div className="min-w-0 flex-1">
-                    <h3 className="truncate font-display text-base font-semibold text-ink-primary">
+                    <h3 className="min-w-0 break-words [overflow-wrap:anywhere] font-display text-base font-semibold text-ink-primary">
                       {character.name}
                     </h3>
                     {character.japaneseName ? (

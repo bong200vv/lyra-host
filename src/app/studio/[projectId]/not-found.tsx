@@ -10,18 +10,18 @@ export default function StudioProjectNotFound() {
       <SiteHeader />
       <main id="main-content" className="flex-1">
         <section className="mx-auto max-w-xl px-4 py-16 sm:px-6">
-          <div className="rounded-lg border border-line-hairline bg-paper-elevated p-6 shadow-sheet sm:p-8">
-            <div className="flex items-center gap-3">
+          <div className="min-w-0 rounded-lg border border-line-hairline bg-paper-elevated p-6 shadow-sheet sm:p-8">
+            <div className="flex min-w-0 items-center gap-3">
               <FileQuestion
                 className="h-6 w-6 shrink-0 text-aizome"
                 aria-hidden="true"
               />
-              <h1 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink-primary">
+              <h1 className="min-w-0 break-words font-display text-2xl font-bold tracking-[-0.02em] text-ink-primary">
                 Studio project not found
               </h1>
             </div>
 
-            <p className="mt-3 text-base leading-relaxed text-ink-secondary">
+            <p className="mt-3 min-w-0 break-words [overflow-wrap:anywhere] text-base leading-relaxed text-ink-secondary">
               The requested project could not be found. It may have been removed
               or the link may contain an outdated project identifier.
             </p>

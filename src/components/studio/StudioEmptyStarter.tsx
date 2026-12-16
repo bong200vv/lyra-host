@@ -71,27 +71,27 @@ export function StudioEmptyStarter({
 
   return (
     <section className="mx-auto max-w-xl px-4 py-14 sm:px-6">
-      <div className="rounded-lg border border-line-hairline bg-paper-elevated p-6 shadow-sheet sm:p-8">
+      <div className="min-w-0 rounded-lg border border-line-hairline bg-paper-elevated p-6 shadow-sheet sm:p-8">
         <h1 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink-primary sm:text-3xl">
           Start your first showcase
         </h1>
-        <p className="mt-2 text-base text-ink-secondary">
+        <p className="mt-2 min-w-0 break-words [overflow-wrap:anywhere] text-base text-ink-secondary">
           Workspace <strong className="font-semibold text-ink-primary">{workspaceName}</strong>{" "}
           does not have any projects yet. Create an interactive visual novel,
           storyboard, or character codex to open the Studio.
         </p>
 
         {!canEdit ? (
-          <p className="mt-6 rounded-md bg-aizome-soft px-4 py-3 text-sm font-medium text-aizome">
+          <p className="mt-6 min-w-0 break-words [overflow-wrap:anywhere] rounded-md bg-aizome-soft px-4 py-3 text-sm font-medium text-aizome">
             You have the <span className="capitalize">{role}</span> role in this
             workspace. Ask an editor or owner to create the first project.
           </p>
         ) : (
-          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          <form onSubmit={handleSubmit} className="mt-6 min-w-0 space-y-4">
             {error ? (
               <p
                 role="alert"
-                className="rounded-md bg-status-danger-soft px-3.5 py-2.5 text-sm font-medium text-status-danger"
+                className="min-w-0 break-words [overflow-wrap:anywhere] rounded-md bg-status-danger-soft px-3.5 py-2.5 text-sm font-medium text-status-danger"
               >
                 {error}
               </p>

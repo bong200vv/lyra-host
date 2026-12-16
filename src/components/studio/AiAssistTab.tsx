@@ -269,22 +269,24 @@ export function AiAssistTab({
   const renderDraftPreview = (draft: GenerateDraft) => {
     if (draft.mode === "scene_script") {
       return (
-        <div className="space-y-3">
-          <div>
-            <p className="text-sm font-semibold text-ink-primary">
+        <div className="min-w-0 space-y-3 break-words [overflow-wrap:anywhere]">
+          <div className="min-w-0">
+            <p className="min-w-0 break-words [overflow-wrap:anywhere] text-sm font-semibold text-ink-primary">
               {draft.title}
             </p>
-            <p className="mt-0.5 text-xs text-ink-secondary">
+            <p className="mt-0.5 min-w-0 break-words [overflow-wrap:anywhere] text-xs text-ink-secondary">
               {getWorldPackLabel(draft.worldPack)} ·{" "}
               {getTimeOfDayLabel(draft.timeOfDay)} ·{" "}
               {getAtmosphereLabel(draft.atmosphere)}
             </p>
           </div>
-          <p className="text-sm text-ink-secondary">{draft.narration}</p>
-          <p className="text-sm font-medium text-ink-primary">
+          <p className="min-w-0 break-words [overflow-wrap:anywhere] text-sm text-ink-secondary">
+            {draft.narration}
+          </p>
+          <p className="min-w-0 break-words [overflow-wrap:anywhere] text-sm font-medium text-ink-primary">
             {draft.speakerName}: {draft.dialogue}
           </p>
-          <p className="font-mono text-xs text-ink-secondary">
+          <p className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs text-ink-secondary">
             Camera: {draft.cameraNote}
           </p>
           <Button
@@ -305,8 +307,8 @@ export function AiAssistTab({
 
     if (draft.mode === "character_concept") {
       return (
-        <div className="space-y-3">
-          <div className="flex items-center gap-3">
+        <div className="min-w-0 space-y-3 break-words [overflow-wrap:anywhere]">
+          <div className="flex min-w-0 items-center gap-3">
             <CharacterAvatar
               character={{
                 name: draft.name,
@@ -321,20 +323,22 @@ export function AiAssistTab({
               size="lg"
             />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold text-ink-primary">
+              <p className="min-w-0 break-words [overflow-wrap:anywhere] text-sm font-semibold text-ink-primary">
                 {draft.name}
               </p>
               {draft.japaneseName ? (
-                <p className="text-xs text-ink-secondary">
+                <p className="min-w-0 break-words [overflow-wrap:anywhere] text-xs text-ink-secondary">
                   {draft.japaneseName}
                 </p>
               ) : null}
-              <p className="mt-1 text-xs font-medium text-aizome">
+              <p className="mt-1 min-w-0 break-words [overflow-wrap:anywhere] text-xs font-medium text-aizome">
                 {draft.epithet} · {draft.role}
               </p>
             </div>
           </div>
-          <p className="text-sm text-ink-secondary">{draft.bio}</p>
+          <p className="min-w-0 break-words [overflow-wrap:anywhere] text-sm text-ink-secondary">
+            {draft.bio}
+          </p>
           <Button
             variant="primary"
             size="md"
@@ -354,20 +358,22 @@ export function AiAssistTab({
 
     if (draft.mode === "dialogue_branches") {
       return (
-        <div className="space-y-3">
-          <p className="text-sm text-ink-secondary">
+        <div className="min-w-0 space-y-3 break-words [overflow-wrap:anywhere]">
+          <p className="min-w-0 break-words [overflow-wrap:anywhere] text-sm text-ink-secondary">
             {draft.narrationSuggestion}
           </p>
-          <p className="text-sm font-medium text-ink-primary">
+          <p className="min-w-0 break-words [overflow-wrap:anywhere] text-sm font-medium text-ink-primary">
             {draft.dialogueSuggestion}
           </p>
-          <ul className="divide-y divide-line-hairline border-y border-line-hairline">
+          <ul className="min-w-0 divide-y divide-line-hairline border-y border-line-hairline">
             {draft.choices.map((c, idx) => (
               <li
                 key={`ai-ch-${idx}`}
-                className="flex items-center justify-between gap-2 py-2 text-xs"
+                className="flex min-w-0 items-center justify-between gap-2 py-2 text-xs"
               >
-                <span className="font-medium text-ink-primary">{c.label}</span>
+                <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] font-medium text-ink-primary">
+                  {c.label}
+                </span>
                 <span className="shrink-0 capitalize text-ink-secondary">
                   {c.tone}
                 </span>
@@ -391,19 +397,26 @@ export function AiAssistTab({
     }
 
     return (
-      <div className="space-y-3">
-        <p className="text-xs font-semibold text-ink-primary">
+      <div className="min-w-0 space-y-3 break-words [overflow-wrap:anywhere]">
+        <p className="min-w-0 break-words [overflow-wrap:anywhere] text-xs font-semibold text-ink-primary">
           {getWorldPackLabel(draft.worldPack)} ·{" "}
           {getTimeOfDayLabel(draft.timeOfDay)} ·{" "}
           {getAtmosphereLabel(draft.atmosphere)}
         </p>
-        <p className="text-sm text-ink-secondary">{draft.lightingSummary}</p>
-        <p className="font-mono text-xs text-ink-secondary">
+        <p className="min-w-0 break-words [overflow-wrap:anywhere] text-sm text-ink-secondary">
+          {draft.lightingSummary}
+        </p>
+        <p className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs text-ink-secondary">
           Camera: {draft.cameraNote}
         </p>
-        <ul className="space-y-1 text-xs text-ink-secondary">
+        <ul className="min-w-0 space-y-1 text-xs text-ink-secondary">
           {draft.paletteNotes.map((note, idx) => (
-            <li key={`note-${idx}`}>• {note}</li>
+            <li
+              key={`note-${idx}`}
+              className="min-w-0 break-words [overflow-wrap:anywhere]"
+            >
+              • {note}
+            </li>
           ))}
         </ul>
         <Button
@@ -423,38 +436,42 @@ export function AiAssistTab({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
       <h2 className="font-display text-lg font-semibold text-ink-primary">
         AI Studio Assist
       </h2>
 
       {/* Provider & Credits tonal well (borderless, zero nested card) */}
-      <div className="space-y-3 rounded-md bg-paper-subtle p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="min-w-0 space-y-3 rounded-md bg-paper-subtle p-3.5">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-semibold text-ink-secondary">
             Active provider
           </span>
-          <Badge tone="aizome">
+          <Badge
+            tone="aizome"
+            className="min-w-0 max-w-full whitespace-normal break-words [overflow-wrap:anywhere] leading-snug"
+          >
             {loadingProviders ? "Checking..." : activeLabel}
           </Badge>
         </div>
 
         {providers.length > 0 ? (
-          <ul className="space-y-1.5 border-t border-line-hairline pt-2.5 text-xs">
+          <ul className="min-w-0 space-y-1.5 border-t border-line-hairline pt-2.5 text-xs">
             {providers.map((provider) => (
               <li
                 key={provider.id}
-                className="flex items-center justify-between gap-2"
+                className="flex min-w-0 items-center justify-between gap-2"
               >
-                <span className="font-medium text-ink-primary">
+                <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] font-medium text-ink-primary">
                   {provider.name}
                 </span>
                 <span
-                  className={
+                  className={[
+                    "shrink-0",
                     provider.configured
                       ? "font-semibold text-status-success"
-                      : "text-ink-secondary"
-                  }
+                      : "text-ink-secondary",
+                  ].join(" ")}
                 >
                   {provider.configured ? "Ready" : "Not configured"}
                 </span>
@@ -539,7 +556,7 @@ export function AiAssistTab({
           <p
             role="alert"
             className={[
-              "rounded-md px-3 py-2.5 text-sm font-medium",
+              "min-w-0 break-words [overflow-wrap:anywhere] rounded-md px-3 py-2.5 text-sm font-medium",
               errorState.tone === "warning"
                 ? "bg-status-warning-soft text-status-warning"
                 : "bg-status-danger-soft text-status-danger",
@@ -566,15 +583,20 @@ export function AiAssistTab({
 
       {/* Structured result preview */}
       {result ? (
-        <div className="mt-6 space-y-3 border-t border-line-hairline pt-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="mt-6 min-w-0 space-y-3 border-t border-line-hairline pt-5 break-words [overflow-wrap:anywhere]">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
             <h3 className="font-display text-base font-semibold text-ink-primary">
               Generated draft
             </h3>
-            <Badge tone="aizome">{result.providerLabel}</Badge>
+            <Badge
+              tone="aizome"
+              className="min-w-0 max-w-full whitespace-normal break-words [overflow-wrap:anywhere] leading-snug"
+            >
+              {result.providerLabel}
+            </Badge>
           </div>
           {result.fallbackUsed && result.fallbackReason ? (
-            <p className="rounded-md bg-status-warning-soft px-3 py-2 text-xs font-medium text-status-warning">
+            <p className="min-w-0 break-words [overflow-wrap:anywhere] rounded-md bg-status-warning-soft px-3 py-2 text-xs font-medium text-status-warning">
               {result.fallbackReason}
             </p>
           ) : null}
