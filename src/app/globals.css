@@ -1,0 +1,159 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Self-hosted variable fonts fetched via impeccable font-fetch into public/fonts/ */
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 600 800;
+  font-display: swap;
+  src: url("/fonts/bricolage-grotesque-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 600 800;
+  font-display: swap;
+  src: url("/fonts/bricolage-grotesque-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/manrope-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/manrope-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  /* Fonts */
+  --font-display: "Bricolage Grotesque";
+  --font-sans: "Manrope";
+  --font-mono: "JetBrains Mono";
+
+  /* Drafting-paper light surfaces */
+  --color-paper-ground: oklch(0.985 0.004 250);
+  --color-paper-elevated: oklch(0.998 0.002 250);
+  --color-paper-subtle: oklch(0.955 0.006 252);
+  --color-border-hairline: oklch(0.89 0.008 255);
+  --color-border-strong: oklch(0.74 0.012 255);
+
+  /* Sumi-ink typography */
+  --color-ink-primary: oklch(0.18 0.015 260);
+  --color-ink-secondary: oklch(0.42 0.018 258);
+  --color-ink-muted: oklch(0.50 0.016 258);
+
+  /* Primary accent: Torii Vermilion (Shu-iro) */
+  --color-vermilion: oklch(0.52 0.21 27);
+  --color-vermilion-hover: oklch(0.46 0.20 27);
+  --color-vermilion-soft: oklch(0.95 0.03 27);
+
+  /* Secondary accent: Aizome */
+  --color-aizome: oklch(0.42 0.12 255);
+  --color-aizome-hover: oklch(0.36 0.12 255);
+  --color-aizome-soft: oklch(0.94 0.025 255);
+
+  /* Experience-mode darkroom stage */
+  --color-stage-ground: oklch(0.15 0.014 260);
+  --color-stage-surface: oklch(0.21 0.016 260);
+  --color-stage-border: oklch(0.30 0.018 260);
+  --color-snow-ink: oklch(0.96 0.005 250);
+  --color-snow-muted: oklch(0.76 0.010 252);
+
+  /* Semantic statuses */
+  --color-status-success: oklch(0.46 0.12 155);
+  --color-status-success-soft: oklch(0.95 0.025 155);
+  --color-status-warning: oklch(0.48 0.13 68);
+  --color-status-warning-soft: oklch(0.95 0.035 72);
+  --color-status-danger: oklch(0.50 0.20 25);
+  --color-status-danger-soft: oklch(0.95 0.03 25);
+}
+
+@layer base {
+  html {
+    background-color: var(--color-paper-ground);
+    color: var(--color-ink-primary);
+    font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    accent-color: var(--color-vermilion);
+    caret-color: var(--color-vermilion);
+  }
+
+  body {
+    min-height: 100vh;
+    background-color: var(--color-paper-ground);
+    color: var(--color-ink-primary);
+    font-size: 1rem;
+    line-height: 1.6;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display), ui-sans-serif, system-ui, sans-serif;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  a {
+    text-underline-offset: 0.2em;
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+  }
+
+  ::selection {
+    background-color: var(--color-vermilion-soft);
+    color: var(--color-ink-primary);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-aizome);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lyra-motion-ambient {
+    animation: none !important;
+    transition: none !important;
+  }
+}
