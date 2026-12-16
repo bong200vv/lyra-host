@@ -20,6 +20,7 @@ import {
   toErrorResponse,
 } from "@/lib/auth";
 import { getPlanConfig } from "@/lib/plans";
+import { emitPublishWebhookEvent } from "@/lib/publishing/webhook-bridge";
 import {
   PROJECT_FORMATS,
   PROJECT_STATUSES,
@@ -365,6 +366,20 @@ export async function POST(req: Request) {
         };
       },
       { behavior: "immediate" },
+    );
+
+    await emitPublishWebhookEvent(
+      created.project.workspaceId,
+      "project.created",
+      {
+        projectId: created.project.id,
+        slug: created.project.slug,
+        title: created.project.title,
+        format: created.project.format,
+        visibility: created.project.visibility,
+        authorId: created.project.authorId,
+        createdAt: created.project.createdAt,
+      },
     );
 
     return NextResponse.json(

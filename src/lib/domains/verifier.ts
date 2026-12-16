@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { customDomains, type CustomDomainRow } from "@/db/schema";
 import { AuthError } from "@/lib/auth/errors";
+import { emitPublishWebhookEvent } from "@/lib/publishing/webhook-bridge";
 import type {
   CustomDomainDiagnostics,
   CustomDomainStatus,
@@ -511,6 +512,16 @@ export async function verifyCustomDomain(
 
   if (!updated) {
     throw new AuthError("Custom domain not found.", 404, "DOMAIN_NOT_FOUND");
+  }
+
+  if (updated.status === "verified") {
+    await emitPublishWebhookEvent(updated.workspaceId, "domain.verified", {
+      domainId: updated.id,
+      projectId: updated.projectId,
+      hostname: updated.hostname,
+      sslStatus: updated.sslStatus,
+      verifiedAt: checkedAt,
+    });
   }
 
   return {

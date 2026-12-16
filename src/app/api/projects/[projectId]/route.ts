@@ -19,6 +19,7 @@ import {
   toErrorResponse,
 } from "@/lib/auth";
 import { getPlanConfig } from "@/lib/plans";
+import { emitPublishWebhookEvent } from "@/lib/publishing/webhook-bridge";
 import { PROJECT_FORMATS, VISIBILITIES, WORLD_PACKS } from "@/lib/types";
 import {
   assertVisibilityAllowedForPlan,
@@ -268,6 +269,16 @@ export async function PATCH(
       { behavior: "immediate" },
     );
 
+    await emitPublishWebhookEvent(updated.workspaceId, "project.updated", {
+      projectId: updated.id,
+      slug: updated.slug,
+      title: updated.title,
+      format: updated.format,
+      visibility: updated.visibility,
+      status: updated.status,
+      updatedAt: updated.updatedAt,
+    });
+
     return NextResponse.json({
       project: serializeProject(updated),
       role,
@@ -317,6 +328,14 @@ export async function DELETE(
       },
       { behavior: "immediate" },
     );
+
+    await emitPublishWebhookEvent(project.workspaceId, "project.deleted", {
+      projectId: project.id,
+      slug: project.slug,
+      title: project.title,
+      deletedById: session.user.id,
+      deletedAt: new Date().toISOString(),
+    });
 
     return NextResponse.json({
       ok: true,
