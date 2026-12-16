@@ -21,7 +21,15 @@ import {
 export const dynamic = "force-dynamic";
 
 const updateWebhookSchema = z.object({
-  url: z.string().trim().min(1, "Webhook URL cannot be empty.").max(2048).optional(),
+  url: z
+    .string()
+    .refine(
+      (value) => !/[\u0000-\u001f\u007f]/.test(value),
+      "Webhook URL contains disallowed control characters.",
+    )
+    .transform((value) => value.trim())
+    .pipe(z.string().min(1, "Webhook URL cannot be empty.").max(2048))
+    .optional(),
   events: z
     .array(z.enum(SUBSCRIBABLE_WEBHOOK_EVENTS))
     .min(1, "Select at least one webhook event.")

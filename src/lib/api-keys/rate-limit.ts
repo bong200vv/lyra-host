@@ -108,6 +108,9 @@ export function consumeApiRateLimit(
 
   const existing = buckets.get(bucketKey);
   if (!existing || existing.resetAtMs <= nowMs) {
+    if (existing) {
+      buckets.delete(bucketKey);
+    }
     const resetAtMs = nowMs + windowMs;
     buckets.set(bucketKey, { count: 1, resetAtMs });
     return {

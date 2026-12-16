@@ -13,6 +13,7 @@ import { POST as leadsPOST } from "@/app/api/publish/leads/route";
 import { POST as rollbackPOST } from "@/app/api/publish/rollback/route";
 import { POST as publishPOST } from "@/app/api/publish/route";
 import { GET as v1DeliveriesGET } from "@/app/api/v1/webhooks/[webhookId]/deliveries/route";
+import { PATCH as v1WebhookPATCH } from "@/app/api/v1/webhooks/[webhookId]/route";
 import { POST as v1WebhookTestPOST } from "@/app/api/v1/webhooks/[webhookId]/test/route";
 import { POST as v1WebhooksPOST } from "@/app/api/v1/webhooks/route";
 import { getDb } from "@/db";
@@ -26,6 +27,7 @@ import {
   generateWebhookSecret,
   MAX_RESPONSE_BODY_CHARS,
   resetDefaultWebhookDeliveryDepsForTests,
+  resolveAndGuardWebhookHost,
   setDefaultWebhookDeliveryDepsForTests,
   signWebhookPayload,
   validateWebhookUrl,
@@ -84,7 +86,19 @@ describe("M5 Signed Webhooks, SSRF Guard, Delivery Persistence & Lifecycle Hooks
     }
   });
 
-  it("blocks 28 SSRF vectors on registration while allowing public and RFC 2606 URLs", async () => {
+  it("blocks SSRF vectors including IPv4-mapped 6to4 and leading/trailing CRLF on POST and PATCH while allowing public and RFC 2606 URLs", async () => {
+    const mapped6to4Urls = [
+      "http://[::ffff:192.88.99.1]/",
+      "http://[::ffff:c058:6301]/",
+      "http://[0:0:0:0:0:ffff:192.88.99.1]/",
+      "http://[::ffff:192.88.99.254]/",
+    ];
+    const controlCharUrls = [
+      "\r\nhttps://hooks.example.com/hook\r\n",
+      "\nhttps://hooks.example.com/hook",
+      "https://hooks.example.com/hook\t",
+      "https://hooks.example.com/hook\r\nX-Test: 1",
+    ];
     const blockedUrls = [
       "http://localhost/hook",
       "https://localhost:3000/hook",
@@ -105,6 +119,7 @@ describe("M5 Signed Webhooks, SSRF Guard, Delivery Persistence & Lifecycle Hooks
       "http://[::]/hook",
       "http://[::ffff:127.0.0.1]/hook",
       "http://[::ffff:169.254.169.254]/hook",
+      ...mapped6to4Urls,
       "http://[fc00::1]/hook",
       "http://[fe80::1]/hook",
       "http://2130706433/hook",
@@ -119,12 +134,20 @@ describe("M5 Signed Webhooks, SSRF Guard, Delivery Persistence & Lifecycle Hooks
       "javascript:alert(1)",
       "https://user:pass@hooks.example.com/hook",
       "https://hooks.example.com\\evil",
-      "https://hooks.example.com/hook\r\nX-Test: 1",
+      ...controlCharUrls,
     ];
 
     for (const badUrl of blockedUrls) {
       const check = validateWebhookUrl(badUrl);
-      expect(check.valid, `Expected SSRF block for: ${badUrl}`).toBe(false);
+      expect(check.valid, `Expected SSRF block for: ${JSON.stringify(badUrl)}`).toBe(false);
+    }
+
+    for (const mappedUrl of mapped6to4Urls) {
+      const guardResult = await resolveAndGuardWebhookHost(new URL(mappedUrl));
+      expect(guardResult.allowed, `Expected host guard block for: ${mappedUrl}`).toBe(false);
+      if (!guardResult.allowed) {
+        expect(guardResult.kind).toBe("ssrf_blocked");
+      }
     }
 
     const allowedUrls = [
@@ -138,7 +161,7 @@ describe("M5 Signed Webhooks, SSRF Guard, Delivery Persistence & Lifecycle Hooks
       expect(check.valid, `Expected valid public URL: ${goodUrl}`).toBe(true);
     }
 
-    // Verify POST /api/v1/webhooks rejects SSRF with HTTP 400
+    // Verify POST /api/v1/webhooks rejects metadata, IPv4-mapped 6to4, and raw CRLF URLs with HTTP 400
     const owner = await signupUser("ssrf-owner@example.com", "SSRF Owner");
     const ssrfRes = await v1WebhooksPOST(
       makeJsonRequest(
@@ -150,6 +173,45 @@ describe("M5 Signed Webhooks, SSRF Guard, Delivery Persistence & Lifecycle Hooks
     );
     expect(ssrfRes.status).toBe(400);
     expect(((await ssrfRes.json()) as { code: string }).code).toBe("SSRF_BLOCKED");
+
+    for (const badApiUrl of [...mapped6to4Urls, ...controlCharUrls]) {
+      const postBlocked = await v1WebhooksPOST(
+        makeJsonRequest(
+          "http://localhost:3000/api/v1/webhooks",
+          "POST",
+          { url: badApiUrl, events: ["release.published"] },
+          owner.cookie,
+        ),
+      );
+      expect(postBlocked.status, `POST should reject ${JSON.stringify(badApiUrl)}`).toBe(400);
+    }
+
+    // Create a valid webhook and verify PATCH also rejects IPv4-mapped 6to4 and raw CRLF URLs
+    const validRes = await v1WebhooksPOST(
+      makeJsonRequest(
+        "http://localhost:3000/api/v1/webhooks",
+        "POST",
+        { url: "https://hooks.example.com/valid-hook", events: ["release.published"] },
+        owner.cookie,
+      ),
+    );
+    expect(validRes.status).toBe(201);
+    const { webhook: validHook } = (await validRes.json()) as {
+      webhook: { id: string };
+    };
+
+    for (const badPatchUrl of [...mapped6to4Urls, ...controlCharUrls]) {
+      const patchBlocked = await v1WebhookPATCH(
+        makeJsonRequest(
+          `http://localhost:3000/api/v1/webhooks/${validHook.id}`,
+          "PATCH",
+          { url: badPatchUrl },
+          owner.cookie,
+        ),
+        { params: Promise.resolve({ webhookId: validHook.id }) },
+      );
+      expect(patchBlocked.status, `PATCH should reject ${JSON.stringify(badPatchUrl)}`).toBe(400);
+    }
   });
 
   it("signs and verifies HMAC-SHA256 headers and rejects tampered payloads, bad secrets, and expired timestamps", () => {
@@ -191,27 +253,33 @@ describe("M5 Signed Webhooks, SSRF Guard, Delivery Persistence & Lifecycle Hooks
       .where(eq(webhooks.id, webhook.id))
       .get()!;
 
-    // 1) DNS rebinding to private IP aborts BEFORE fetch() and persists signed audit row
-    let fetchCalledOnRebind = false;
-    const rebindDelivery = await deliverWebhookEvent(
-      hookRow,
-      "webhook.test",
-      { probe: "rebind" },
-      {
-        lookup: async () => [{ address: "127.0.0.1", family: 4 }],
-        fetchFn: async () => {
-          fetchCalledOnRebind = true;
-          return new Response("should not happen", { status: 200 });
+    // 1) DNS rebinding to private or IPv4-mapped 6to4 IP aborts BEFORE fetch() and persists signed audit row
+    for (const rebindRecord of [
+      { address: "127.0.0.1", family: 4 },
+      { address: "::ffff:192.88.99.1", family: 6 },
+      { address: "::ffff:c058:6301", family: 6 },
+    ]) {
+      let fetchCalls = 0;
+      const rebindDelivery = await deliverWebhookEvent(
+        hookRow,
+        "webhook.test",
+        { probe: "rebind", target: rebindRecord.address },
+        {
+          lookup: async () => [rebindRecord],
+          fetchFn: async () => {
+            fetchCalls += 1;
+            return new Response("should not happen", { status: 200 });
+          },
         },
-      },
-    );
-    expect(fetchCalledOnRebind).toBe(false);
-    expect(rebindDelivery.success).toBe(false);
-    expect(rebindDelivery.statusCode).toBe(0);
-    expect(rebindDelivery.responseBody).toContain("non-public IP");
-    expect(
-      verifyWebhookSignature(secret, rebindDelivery.payloadJson, rebindDelivery.signature, 0),
-    ).toBe(true);
+      );
+      expect(fetchCalls, `fetch must not run for ${rebindRecord.address}`).toBe(0);
+      expect(rebindDelivery.success).toBe(false);
+      expect(rebindDelivery.statusCode).toBe(0);
+      expect(rebindDelivery.responseBody).toContain("non-public IP");
+      expect(
+        verifyWebhookSignature(secret, rebindDelivery.payloadJson, rebindDelivery.signature, 0),
+      ).toBe(true);
+    }
 
     // 2) 3xx redirect is NOT followed and is logged as failed
     const redirectDelivery = await deliverWebhookEvent(

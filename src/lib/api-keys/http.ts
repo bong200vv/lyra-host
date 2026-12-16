@@ -26,14 +26,18 @@ export class RateLimitError extends AuthError {
 }
 
 export class V1ApiError extends AuthError {
+  readonly rateLimit: RateLimitResult | null;
+
   constructor(
     message: string,
     status = 400,
     code = "API_ERROR",
     details?: Record<string, unknown>,
+    rateLimit?: RateLimitResult | null,
   ) {
     super(message, status, code, details);
     this.name = "V1ApiError";
+    this.rateLimit = rateLimit ?? null;
   }
 }
 
@@ -66,6 +70,11 @@ export function toV1ErrorResponse(
     return applyRateLimitHeaders(res, error.rateLimit);
   }
 
+  const effectiveRateLimit =
+    error instanceof V1ApiError && error.rateLimit
+      ? error.rateLimit
+      : rateLimit;
+
   if (error instanceof StorageError) {
     const res = NextResponse.json(
       {
@@ -75,9 +84,9 @@ export function toV1ErrorResponse(
       },
       { status: error.status },
     );
-    return applyRateLimitHeaders(res, rateLimit);
+    return applyRateLimitHeaders(res, effectiveRateLimit);
   }
 
   const res = toErrorResponse(error);
-  return applyRateLimitHeaders(res, rateLimit);
+  return applyRateLimitHeaders(res, effectiveRateLimit);
 }

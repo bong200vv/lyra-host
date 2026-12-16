@@ -40,10 +40,12 @@ export interface WebhooksPanelProps {
   switchingWorkspace: boolean;
   onWebhookCreated: (webhook: WebhookDto) => void;
   onWebhookUpdated: (webhook: WebhookDto) => void;
-  onWebhookDeleted: (webhookId: string) => void;
+  onWebhookDeleted: (webhookId: string, workspaceId: string) => void;
   onDeliveryRecorded: (delivery: WebhookDeliveryDto) => void;
   onRefreshDeliveries: () => Promise<void>;
 }
+
+type WebhookBusyAction = "test" | "toggle" | "reveal" | "rotate";
 
 const DEFAULT_SELECTED_EVENTS: readonly SubscribableWebhookEvent[] = [
   "release.published",
@@ -82,7 +84,10 @@ export function WebhooksPanel({
   const [revealedSecrets, setRevealedSecrets] = useState<
     Record<string, string>
   >({});
-  const [busyWebhookId, setBusyWebhookId] = useState<string | null>(null);
+  const [busyWebhook, setBusyWebhook] = useState<{
+    id: string;
+    action: WebhookBusyAction;
+  } | null>(null);
   const [confirmRotateId, setConfirmRotateId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [webhookToDelete, setWebhookToDelete] = useState<WebhookDto | null>(
@@ -110,7 +115,7 @@ export function WebhooksPanel({
     setStatusMessage(null);
     setActionError(null);
     setRevealedSecrets({});
-    setBusyWebhookId(null);
+    setBusyWebhook(null);
     setConfirmRotateId(null);
     setCopiedId(null);
     setWebhookToDelete(null);
@@ -228,11 +233,11 @@ export function WebhooksPanel({
   }
 
   async function handleToggleActive(webhook: WebhookDto) {
-    if (!canManageWebhooks || busyWebhookId || switchingWorkspace) {
+    if (!canManageWebhooks || busyWebhook || switchingWorkspace) {
       return;
     }
     const targetWorkspaceId = workspaceId;
-    setBusyWebhookId(webhook.id);
+    setBusyWebhook({ id: webhook.id, action: "toggle" });
     setActionError(null);
     setStatusMessage(null);
 
@@ -284,13 +289,13 @@ export function WebhooksPanel({
       }
     } finally {
       if (!unmountedRef.current) {
-        setBusyWebhookId(null);
+        setBusyWebhook(null);
       }
     }
   }
 
   async function handleRevealOrHideSecret(webhook: WebhookDto) {
-    if (!canManageWebhooks || busyWebhookId || switchingWorkspace) {
+    if (!canManageWebhooks || busyWebhook || switchingWorkspace) {
       return;
     }
 
@@ -304,7 +309,7 @@ export function WebhooksPanel({
     }
 
     const targetWorkspaceId = workspaceId;
-    setBusyWebhookId(webhook.id);
+    setBusyWebhook({ id: webhook.id, action: "reveal" });
     setActionError(null);
 
     try {
@@ -348,18 +353,18 @@ export function WebhooksPanel({
       }
     } finally {
       if (!unmountedRef.current) {
-        setBusyWebhookId(null);
+        setBusyWebhook(null);
       }
     }
   }
 
   async function handleRotateSecret(webhook: WebhookDto) {
-    if (!canManageWebhooks || busyWebhookId || switchingWorkspace) {
+    if (!canManageWebhooks || busyWebhook || switchingWorkspace) {
       return;
     }
 
     const targetWorkspaceId = workspaceId;
-    setBusyWebhookId(webhook.id);
+    setBusyWebhook({ id: webhook.id, action: "rotate" });
     setConfirmRotateId(null);
     setActionError(null);
     setStatusMessage(null);
@@ -410,18 +415,18 @@ export function WebhooksPanel({
       }
     } finally {
       if (!unmountedRef.current) {
-        setBusyWebhookId(null);
+        setBusyWebhook(null);
       }
     }
   }
 
   async function handleSendTestPing(webhook: WebhookDto) {
-    if (!canManageWebhooks || busyWebhookId || switchingWorkspace) {
+    if (!canManageWebhooks || busyWebhook || switchingWorkspace) {
       return;
     }
 
     const targetWorkspaceId = workspaceId;
-    setBusyWebhookId(webhook.id);
+    setBusyWebhook({ id: webhook.id, action: "test" });
     setActionError(null);
     setStatusMessage(null);
 
@@ -469,7 +474,7 @@ export function WebhooksPanel({
       }
     } finally {
       if (!unmountedRef.current) {
-        setBusyWebhookId(null);
+        setBusyWebhook(null);
       }
     }
   }
@@ -636,7 +641,9 @@ export function WebhooksPanel({
           <ul className="mt-5 divide-y divide-line-hairline border-y border-line-hairline">
             {webhooks.map((hook) => {
               const revealed = revealedSecrets[hook.id] ?? null;
-              const isBusy = busyWebhookId === hook.id;
+              const anyBusy = busyWebhook !== null;
+              const isBusyAction = (action: WebhookBusyAction) =>
+                busyWebhook?.id === hook.id && busyWebhook.action === action;
               const confirmingRotate = confirmRotateId === hook.id;
 
               return (
@@ -680,10 +687,8 @@ export function WebhooksPanel({
                           type="button"
                           variant="aizome"
                           size="sm"
-                          disabled={
-                            Boolean(busyWebhookId) || switchingWorkspace
-                          }
-                          loading={isBusy}
+                          disabled={anyBusy || switchingWorkspace}
+                          loading={isBusyAction("test")}
                           onClick={() => void handleSendTestPing(hook)}
                         >
                           <Send
@@ -697,9 +702,8 @@ export function WebhooksPanel({
                           type="button"
                           variant="secondary"
                           size="sm"
-                          disabled={
-                            Boolean(busyWebhookId) || switchingWorkspace
-                          }
+                          disabled={anyBusy || switchingWorkspace}
+                          loading={isBusyAction("toggle")}
                           onClick={() => void handleToggleActive(hook)}
                         >
                           {hook.active ? "Pause" : "Enable"}
@@ -709,9 +713,8 @@ export function WebhooksPanel({
                           type="button"
                           variant="secondary"
                           size="sm"
-                          disabled={
-                            Boolean(busyWebhookId) || switchingWorkspace
-                          }
+                          disabled={anyBusy || switchingWorkspace}
+                          loading={isBusyAction("reveal")}
                           onClick={() => void handleRevealOrHideSecret(hook)}
                         >
                           {revealed ? (
@@ -762,9 +765,8 @@ export function WebhooksPanel({
                               type="button"
                               variant="danger"
                               size="sm"
-                              disabled={
-                                Boolean(busyWebhookId) || switchingWorkspace
-                              }
+                              disabled={anyBusy || switchingWorkspace}
+                              loading={isBusyAction("rotate")}
                               onClick={() => void handleRotateSecret(hook)}
                             >
                               Confirm rotate
@@ -783,9 +785,8 @@ export function WebhooksPanel({
                             type="button"
                             variant="secondary"
                             size="sm"
-                            disabled={
-                              Boolean(busyWebhookId) || switchingWorkspace
-                            }
+                            disabled={anyBusy || switchingWorkspace}
+                            loading={isBusyAction("rotate")}
                             onClick={() => setConfirmRotateId(hook.id)}
                           >
                             <RotateCcw
@@ -800,9 +801,7 @@ export function WebhooksPanel({
                           type="button"
                           variant="danger"
                           size="sm"
-                          disabled={
-                            Boolean(busyWebhookId) || switchingWorkspace
-                          }
+                          disabled={anyBusy || switchingWorkspace}
                           onClick={(event) => {
                             deleteReturnFocusRef.current = event.currentTarget;
                             setWebhookToDelete(hook);
@@ -1102,7 +1101,10 @@ export function WebhooksPanel({
         webhook={webhookToDelete}
         returnFocusRef={deleteReturnFocusRef}
         onClose={() => setWebhookToDelete(null)}
-        onDeleted={(deletedId) => {
+        onDeleted={(deletedId, targetWorkspaceId) => {
+          if (targetWorkspaceId !== activeWorkspaceIdRef.current) {
+            return;
+          }
           setWebhookToDelete(null);
           setRevealedSecrets((prev) => {
             const next = { ...prev };
@@ -1113,7 +1115,7 @@ export function WebhooksPanel({
             setFilterWebhookId("all");
           }
           setStatusMessage("Deleted webhook endpoint and its delivery logs.");
-          onWebhookDeleted(deletedId);
+          onWebhookDeleted(deletedId, targetWorkspaceId);
         }}
       />
     </div>

@@ -601,5 +601,16 @@ describe("M5 REST API v1 End-to-End CRUD, Publish, Rollback, Domains, Analytics,
     for (const p of expectedPaths) {
       expect(spec.paths[p]).toBeDefined();
     }
+
+    const paths = spec.paths as Record<
+      string,
+      Record<string, { responses: Record<string, unknown> }>
+    >;
+    expect(paths["/api/v1/projects/{projectId}"]?.patch?.responses["409"]).toBeDefined();
+    expect(paths["/api/v1/projects/{projectId}/publish"]?.post?.responses["402"]).toBeDefined();
+    expect(paths["/api/v1/projects/{projectId}/publish"]?.post?.responses["409"]).toBeDefined();
+    expect(paths["/api/v1/projects/{projectId}/publish"]?.post?.responses["422"]).toBeDefined();
+    expect(paths["/api/v1/projects/{projectId}/rollback"]?.post?.responses["409"]).toBeDefined();
+    expect(paths["/api/v1/projects/{projectId}/rollback"]?.post?.responses["422"]).toBeDefined();
   });
 });

@@ -11,6 +11,7 @@ import {
   RateLimitError,
   resolveProjectForV1,
   resolveWorkspaceForV1,
+  V1ApiError,
   v1CreateProjectSchema,
   type ApiAuthContext,
   type McpToolName,
@@ -230,6 +231,11 @@ function mapExceptionToJsonRpc(
     );
   }
 
+  const effectiveRateLimit =
+    error instanceof V1ApiError && error.rateLimit
+      ? error.rateLimit
+      : rateLimit;
+
   if (error instanceof ZodError) {
     const firstIssue = error.issues[0];
     return jsonRpcError(
@@ -244,7 +250,7 @@ function mapExceptionToJsonRpc(
           message: issue.message,
         })),
       },
-      rateLimit,
+      effectiveRateLimit,
     );
   }
 
@@ -256,7 +262,7 @@ function mapExceptionToJsonRpc(
         error.message,
         401,
         { code: error.code },
-        rateLimit,
+        effectiveRateLimit,
       );
     }
     if (error.status === 403) {
@@ -266,7 +272,7 @@ function mapExceptionToJsonRpc(
         error.message,
         403,
         { code: error.code, ...(error.details ?? {}) },
-        rateLimit,
+        effectiveRateLimit,
       );
     }
     if (error.status === 404) {
@@ -276,7 +282,7 @@ function mapExceptionToJsonRpc(
         error.message,
         200,
         { code: error.code, status: 404 },
-        rateLimit,
+        effectiveRateLimit,
       );
     }
     if (error.status === 400) {
@@ -286,7 +292,7 @@ function mapExceptionToJsonRpc(
         error.message,
         200,
         { code: error.code, status: 400 },
-        rateLimit,
+        effectiveRateLimit,
       );
     }
     return jsonRpcError(
@@ -295,7 +301,7 @@ function mapExceptionToJsonRpc(
       error.message,
       200,
       { code: error.code, status: error.status, ...(error.details ?? {}) },
-      rateLimit,
+      effectiveRateLimit,
     );
   }
 
@@ -306,7 +312,7 @@ function mapExceptionToJsonRpc(
       error.message,
       200,
       { code: error.code, status: error.status },
-      rateLimit,
+      effectiveRateLimit,
     );
   }
 
@@ -317,7 +323,7 @@ function mapExceptionToJsonRpc(
     "Internal MCP server error.",
     500,
     { code: "INTERNAL_ERROR" },
-    rateLimit,
+    effectiveRateLimit,
   );
 }
 

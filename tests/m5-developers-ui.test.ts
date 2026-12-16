@@ -148,18 +148,46 @@ describe("M5 Developer Portal Pure Helpers, SSR Security & Redirect Contract", (
     const initPayload = buildMcpJsonRpcPayload({ preset: "initialize", requestId: 1 });
     expect(initPayload.method).toBe("initialize");
 
+    const listWithWs = buildMcpJsonRpcPayload({
+      preset: "list_projects",
+      requestId: 2,
+      workspaceId: " ws_active_alpha ",
+    });
+    const listWithWsArgs = (listWithWs.params as { arguments: Record<string, unknown> }).arguments;
+    expect(listWithWsArgs.workspaceId).toBe("ws_active_alpha");
+    expect(listWithWsArgs.limit).toBe(20);
+
+    const listWithoutWs = buildMcpJsonRpcPayload({
+      preset: "list_projects",
+      requestId: 3,
+      workspaceId: "   ",
+    });
+    const listWithoutWsArgs = (listWithoutWs.params as { arguments: Record<string, unknown> }).arguments;
+    expect("workspaceId" in listWithoutWsArgs).toBe(false);
+
     const createPayload = buildMcpJsonRpcPayload({
       preset: "create_project",
-      requestId: 2,
+      requestId: 4,
+      workspaceId: "ws_active_alpha",
       createTitle: "Neon Rain Story",
       createFormat: "storyboard",
     });
     expect(createPayload.method).toBe("tools/call");
     expect((createPayload.params as { name: string }).name).toBe("create_project");
+    const createArgs = (createPayload.params as { arguments: Record<string, unknown> }).arguments;
+    expect(createArgs.workspaceId).toBe("ws_active_alpha");
+
+    const createBearerPayload = buildMcpJsonRpcPayload({
+      preset: "create_project",
+      requestId: 5,
+      createTitle: "Bearer Key Project",
+    });
+    const createBearerArgs = (createBearerPayload.params as { arguments: Record<string, unknown> }).arguments;
+    expect("workspaceId" in createBearerArgs).toBe(false);
 
     const analyticsPayload = buildMcpJsonRpcPayload({
       preset: "get_project_analytics",
-      requestId: 3,
+      requestId: 6,
       projectId: "prj_123",
       analyticsDays: 999,
     });

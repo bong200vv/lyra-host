@@ -11,7 +11,7 @@ export interface DeleteWebhookModalProps {
   webhook: WebhookDto | null;
   returnFocusRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
-  onDeleted: (webhookId: string) => void;
+  onDeleted: (webhookId: string, workspaceId: string) => void;
 }
 
 /**
@@ -94,7 +94,7 @@ export function DeleteWebhookModal({
         return;
       }
 
-      onDeleted(target.id);
+      onDeleted(target.id, target.workspaceId);
     } catch {
       if (!unmountedRef.current) {
         setErrorMessage(

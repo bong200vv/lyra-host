@@ -1011,6 +1011,9 @@ export function DevelopersClient({
             switchingWorkspace={switchingWorkspace}
             newlyCreatedKey={newlyCreatedKey}
             onKeyCreated={(created, rawKey) => {
+              if (created.workspaceId !== activeWorkspaceIdRef.current) {
+                return;
+              }
               setApiKeys((prev) => [created, ...prev]);
               setNewlyCreatedKey({
                 id: created.id,
@@ -1021,6 +1024,9 @@ export function DevelopersClient({
             }}
             onDismissCreatedKey={() => setNewlyCreatedKey(null)}
             onKeyRevoked={(updatedKey) => {
+              if (updatedKey.workspaceId !== activeWorkspaceIdRef.current) {
+                return;
+              }
               setApiKeys((prev) =>
                 prev.map((item) =>
                   item.id === updatedKey.id ? updatedKey : item,
@@ -1043,14 +1049,23 @@ export function DevelopersClient({
             loading={loadingWorkspaceData}
             switchingWorkspace={switchingWorkspace}
             onWebhookCreated={(created) => {
+              if (created.workspaceId !== activeWorkspaceIdRef.current) {
+                return;
+              }
               setWebhooks((prev) => [created, ...prev]);
             }}
             onWebhookUpdated={(updated) => {
+              if (updated.workspaceId !== activeWorkspaceIdRef.current) {
+                return;
+              }
               setWebhooks((prev) =>
                 prev.map((item) => (item.id === updated.id ? updated : item)),
               );
             }}
-            onWebhookDeleted={(deletedId) => {
+            onWebhookDeleted={(deletedId, targetWorkspaceId) => {
+              if (targetWorkspaceId !== activeWorkspaceIdRef.current) {
+                return;
+              }
               setWebhooks((prev) =>
                 prev.filter((item) => item.id !== deletedId),
               );

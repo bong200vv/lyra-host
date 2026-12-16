@@ -532,6 +532,14 @@ function buildOpenApiDocument() {
                 },
               },
             },
+            "409": {
+              description: "Requested slug is already in use",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/ErrorResponse" },
+                },
+              },
+            },
             ...commonErrors,
           },
         },
@@ -606,6 +614,30 @@ function buildOpenApiDocument() {
                       project: { type: "object", additionalProperties: true },
                     },
                   },
+                },
+              },
+            },
+            "402": {
+              description: "Workspace release or storage quota exceeded",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/ErrorResponse" },
+                },
+              },
+            },
+            "409": {
+              description: "Another publish operation is already in progress for this project",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/ErrorResponse" },
+                },
+              },
+            },
+            "422": {
+              description: "Project has no publishable scenes or failed snapshot validation",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/ErrorResponse" },
                 },
               },
             },
@@ -689,6 +721,22 @@ function buildOpenApiDocument() {
                       project: { type: "object", additionalProperties: true },
                     },
                   },
+                },
+              },
+            },
+            "409": {
+              description: "Rollback cannot proceed while another publish is in progress",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/ErrorResponse" },
+                },
+              },
+            },
+            "422": {
+              description: "Target release is already live or lacks a valid immutable snapshot",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/ErrorResponse" },
                 },
               },
             },

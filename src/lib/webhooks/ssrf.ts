@@ -2,6 +2,7 @@ import dns from "node:dns";
 import net from "node:net";
 import { AuthError } from "@/lib/auth/errors";
 import {
+  expandIpv6Hextets,
   isPublicIpAddress,
   type DnsLookupFn,
   type DnsRecord,
@@ -70,8 +71,25 @@ export function isPublicWebhookIp(ip: string): boolean {
   if (!isPublicIpAddress(trimmed)) {
     return false;
   }
-  if (net.isIP(trimmed) === 4 && isDeprecated6to4Ipv4(trimmed)) {
+  const ipVersion = net.isIP(trimmed);
+  if (ipVersion === 4 && isDeprecated6to4Ipv4(trimmed)) {
     return false;
+  }
+  if (ipVersion === 6) {
+    const h = expandIpv6Hextets(trimmed);
+    if (
+      !h ||
+      (h[0] === 0 &&
+        h[1] === 0 &&
+        h[2] === 0 &&
+        h[3] === 0 &&
+        h[4] === 0 &&
+        h[5] === 0xffff &&
+        h[6] === 0xc058 &&
+        (h[7] >>> 8) === 0x63)
+    ) {
+      return false;
+    }
   }
   return true;
 }
@@ -118,6 +136,14 @@ export function validateWebhookUrl(rawUrl: unknown): WebhookUrlValidationResult 
       valid: false,
       code: "INVALID_WEBHOOK_URL",
       error: "Webhook URL must be a string.",
+    };
+  }
+
+  if (/[\u0000-\u001f\u007f]/.test(rawUrl)) {
+    return {
+      valid: false,
+      code: "SSRF_BLOCKED",
+      error: "Webhook URL contains disallowed control characters.",
     };
   }
 

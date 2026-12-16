@@ -492,6 +492,9 @@ export function ApiKeysPanel({
         returnFocusRef={revokeReturnFocusRef}
         onClose={() => setKeyToRevoke(null)}
         onRevoked={(updatedKey) => {
+          if (updatedKey.workspaceId !== activeWorkspaceIdRef.current) {
+            return;
+          }
           setKeyToRevoke(null);
           setStatusMessage(`Revoked API key "${updatedKey.name}".`);
           onKeyRevoked(updatedKey);

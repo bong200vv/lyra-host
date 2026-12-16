@@ -17,7 +17,7 @@ import { AuthError } from "@/lib/auth/errors";
 import { hasRequiredRole, requireWorkspaceRole } from "@/lib/auth/rbac";
 import { getCurrentSession } from "@/lib/auth/session";
 import type { SessionContext, WorkspaceRole } from "@/lib/types";
-import { RateLimitError } from "./http";
+import { RateLimitError, V1ApiError } from "./http";
 import { touchApiKeyLastUsed, verifyApiKeyToken } from "./keys";
 import { consumeApiRateLimit, type RateLimitResult } from "./rate-limit";
 import {
@@ -125,7 +125,13 @@ export async function authenticateApiRequest(
       .get();
 
     if (!workspace) {
-      throw new AuthError("Workspace not found", 404, "WORKSPACE_NOT_FOUND");
+      throw new V1ApiError(
+        "Workspace not found",
+        404,
+        "WORKSPACE_NOT_FOUND",
+        undefined,
+        rateLimit,
+      );
     }
 
     touchApiKeyLastUsed(verified.row.id);
@@ -134,11 +140,12 @@ export async function authenticateApiRequest(
       options.requiredScope &&
       !hasScope(verified.scopes, options.requiredScope)
     ) {
-      throw new AuthError(
+      throw new V1ApiError(
         `API key is missing required scope "${options.requiredScope}".`,
         403,
         "INSUFFICIENT_SCOPE",
         { requiredScope: options.requiredScope },
+        rateLimit,
       );
     }
 
@@ -147,11 +154,12 @@ export async function authenticateApiRequest(
       options.anyScopes.length > 0 &&
       !hasAnyScope(verified.scopes, options.anyScopes)
     ) {
-      throw new AuthError(
+      throw new V1ApiError(
         `API key requires one of scopes: ${options.anyScopes.join(", ")}.`,
         403,
         "INSUFFICIENT_SCOPE",
         { requiredScopes: [...options.anyScopes] },
+        rateLimit,
       );
     }
 
@@ -196,7 +204,13 @@ export async function authenticateApiRequest(
     .get();
 
   if (!workspace) {
-    throw new AuthError("Workspace not found", 404, "WORKSPACE_NOT_FOUND");
+    throw new V1ApiError(
+      "Workspace not found",
+      404,
+      "WORKSPACE_NOT_FOUND",
+      undefined,
+      rateLimit,
+    );
   }
 
   return {

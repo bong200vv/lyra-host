@@ -26,7 +26,14 @@ export const dynamic = "force-dynamic";
 
 const createWebhookSchema = z.object({
   workspaceId: z.string().trim().min(1).max(80).optional(),
-  url: z.string().trim().min(1, "Webhook URL is required.").max(2048),
+  url: z
+    .string()
+    .refine(
+      (value) => !/[\u0000-\u001f\u007f]/.test(value),
+      "Webhook URL contains disallowed control characters.",
+    )
+    .transform((value) => value.trim())
+    .pipe(z.string().min(1, "Webhook URL is required.").max(2048)),
   events: z
     .array(z.enum(SUBSCRIBABLE_WEBHOOK_EVENTS))
     .min(1, "Select at least one webhook event.")

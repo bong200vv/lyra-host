@@ -192,6 +192,7 @@ export type McpPlaygroundPresetId =
 export interface McpPlaygroundBuildInput {
   preset: McpPlaygroundPresetId;
   requestId: number;
+  workspaceId?: string;
   projectId?: string;
   createTitle?: string;
   createFormat?: ProjectFormat;
@@ -202,6 +203,8 @@ export interface McpPlaygroundBuildInput {
 export function buildMcpJsonRpcPayload(
   input: McpPlaygroundBuildInput,
 ): Record<string, unknown> {
+  const trimmedWorkspaceId = input.workspaceId?.trim();
+
   if (input.preset === "initialize") {
     return {
       jsonrpc: "2.0",
@@ -235,6 +238,7 @@ export function buildMcpJsonRpcPayload(
       params: {
         name: "list_projects",
         arguments: {
+          ...(trimmedWorkspaceId ? { workspaceId: trimmedWorkspaceId } : {}),
           limit: 20,
         },
       },
@@ -250,6 +254,7 @@ export function buildMcpJsonRpcPayload(
       params: {
         name: "create_project",
         arguments: {
+          ...(trimmedWorkspaceId ? { workspaceId: trimmedWorkspaceId } : {}),
           title,
           format: input.createFormat ?? "visual_novel",
           coverWorldPack: "sakura_rail",

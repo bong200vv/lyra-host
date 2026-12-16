@@ -295,13 +295,18 @@ describe("M5 API Keys, Scopes, RBAC, Rate Limiting & Isolation", () => {
       apiKey: { id: string };
     };
 
-    // Missing projects:write scope -> 403 INSUFFICIENT_SCOPE
+    // Missing projects:write scope -> 403 INSUFFICIENT_SCOPE with consistent X-RateLimit-* headers
     const createProjDenied = await v1ProjectsPOST(
       makeBearerRequest("http://localhost:3000/api/v1/projects", "POST", limitedKey, {
         title: "Denied Project",
       }),
     );
     expect(createProjDenied.status).toBe(403);
+    expect(createProjDenied.headers.get("x-ratelimit-limit")).toBe("120");
+    expect(createProjDenied.headers.get("x-ratelimit-remaining")).toBe("119");
+    expect(
+      Number.parseInt(createProjDenied.headers.get("x-ratelimit-reset") ?? "0", 10),
+    ).toBeGreaterThan(0);
     expect(((await createProjDenied.json()) as { code: string }).code).toBe(
       "INSUFFICIENT_SCOPE",
     );

@@ -47,9 +47,9 @@ export function McpOpenApiPanel({
   onRefreshProjects,
 }: McpOpenApiPanelProps) {
   const activeWorkspaceIdRef = useRef(workspaceId);
-  const requestIdRef = useRef(1);
   const unmountedRef = useRef(false);
 
+  const [requestId, setRequestId] = useState(1);
   const [preset, setPreset] = useState<McpPlaygroundPresetId>("tools/list");
   const [selectedProjectId, setSelectedProjectId] = useState<string>(
     projects[0]?.id ?? "",
@@ -63,6 +63,7 @@ export function McpOpenApiPanel({
 
   const [running, setRunning] = useState(false);
   const [responseStatus, setResponseStatus] = useState<number | null>(null);
+  const [responseJsonRpcError, setResponseJsonRpcError] = useState(false);
   const [responseJson, setResponseJson] = useState<string | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -78,6 +79,7 @@ export function McpOpenApiPanel({
   useEffect(() => {
     activeWorkspaceIdRef.current = workspaceId;
     setResponseStatus(null);
+    setResponseJsonRpcError(false);
     setResponseJson(null);
     setRunError(null);
     setBearerOverride("");
@@ -96,9 +98,11 @@ export function McpOpenApiPanel({
   }, [projects, selectedProjectId]);
 
   const parsedDays = Number.parseInt(analyticsDays, 10);
+  const sessionWorkspaceId = bearerOverride.trim() ? undefined : workspaceId;
   const previewPayload = buildMcpJsonRpcPayload({
     preset,
-    requestId: requestIdRef.current,
+    requestId,
+    workspaceId: sessionWorkspaceId,
     projectId: selectedProjectId,
     createTitle,
     createFormat,
@@ -159,12 +163,13 @@ export function McpOpenApiPanel({
     }
 
     const targetWorkspaceId = workspaceId;
-    const reqId = requestIdRef.current;
-    requestIdRef.current += 1;
+    const reqId = requestId;
+    const trimmedBearer = bearerOverride.trim();
 
     const payload = buildMcpJsonRpcPayload({
       preset,
       requestId: reqId,
+      workspaceId: trimmedBearer ? undefined : targetWorkspaceId,
       projectId: selectedProjectId,
       createTitle,
       createFormat,
@@ -175,7 +180,6 @@ export function McpOpenApiPanel({
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
-    const trimmedBearer = bearerOverride.trim();
     if (trimmedBearer) {
       headers.Authorization = trimmedBearer.startsWith("Bearer ")
         ? trimmedBearer
@@ -213,13 +217,22 @@ export function McpOpenApiPanel({
         // Preserve raw response if non-JSON
       }
 
+      const hasJsonRpcError = Boolean(
+        parsedBody &&
+          (parsedBody.error !== undefined ||
+            (typeof parsedBody.result === "object" &&
+              parsedBody.result !== null &&
+              (parsedBody.result as { isError?: unknown }).isError === true)),
+      );
+
       setResponseStatus(res.status);
+      setResponseJsonRpcError(hasJsonRpcError);
       setResponseJson(pretty);
 
       if (
         res.ok &&
         parsedBody &&
-        !parsedBody.error &&
+        !hasJsonRpcError &&
         (preset === "create_project" || preset === "publish_project")
       ) {
         await onRefreshProjects();
@@ -233,6 +246,7 @@ export function McpOpenApiPanel({
       }
     } finally {
       if (!unmountedRef.current) {
+        setRequestId((prev) => prev + 1);
         setRunning(false);
       }
     }
@@ -429,12 +443,18 @@ export function McpOpenApiPanel({
               {responseStatus !== null ? (
                 <Badge
                   tone={
-                    responseStatus >= 200 && responseStatus < 300
+                    responseStatus >= 200 &&
+                    responseStatus < 300 &&
+                    !responseJsonRpcError
                       ? "success"
                       : "danger"
                   }
                 >
-                  HTTP {responseStatus}
+                  {responseStatus >= 200 &&
+                  responseStatus < 300 &&
+                  responseJsonRpcError
+                    ? `HTTP ${responseStatus} · JSON-RPC error`
+                    : `HTTP ${responseStatus}`}
                 </Badge>
               ) : null}
             </div>
